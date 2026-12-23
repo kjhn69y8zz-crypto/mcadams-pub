@@ -34,16 +34,46 @@ function cabinet(side,inv){
  const open=state.open[side],label=side==='L'?'Left cellar':side==='R'?'Right cellar':'Wine chiller';
  return '<div class="vc-unit '+(side==='C'?'vc-chiller':'')+'"><div class="vc-unit-heading"><span>'+label+'</span><button data-door="'+side+'" class="vc-door-toggle" aria-expanded="'+open+'">'+(open?'Close':'Open')+' door</button></div><div class="vc-case '+(open?'door-open':'')+' '+(side==='R'?'right-hinge':'')+'"><div class="vc-control"><span></span><i>ALLAVINO</i><b>55°</b></div><div class="vc-interior">'+codes(side).map(c=>row(c,inv.bins[c])).join('')+'</div><button class="vc-glass" data-door="'+side+'" aria-label="Open '+label+' glass door" '+(open?'tabindex="-1" aria-hidden="true"':'')+'><span class="vc-glass-reflection"></span><span class="vc-handle"></span><span class="vc-open-label">Open door</span></button><div class="vc-vent"></div></div></div>';
 }
-function bottle(w,i){
- return '<button class="vc-bottle '+type(w)+' label-'+tone(w)+' '+(i%2?'reverse':'')+'" data-bottle="'+i+'" aria-label="'+esc(w.vintage+' '+w.name)+'"><span class="vc-bottle-shape"><span class="vc-neck"></span><span class="vc-capsule"></span><span class="vc-body"><span class="vc-label"><span class="vc-label-mark">✦</span><strong>'+esc(w.name)+'</strong><small>'+esc(w.vintage)+'</small></span></span></span></button>';
+const labelPhoto=w=>window.CELLAR_LABELS?.[key(w.inventoryName||w.name,w.vintage)]||window.CELLAR_LABELS?.[key(w.name,w.vintage)];
+const labelStyles=[
+ [/canon la gaffeli|fleur cardinale|kirkland|grand venneur|santenay/i,'crest','♜'],
+ [/belgrave|jordan|heitz|loosen|lab.gorce|hillsborough petit verdot|the barns/i,'estate','♜'],
+ [/la confession|tronquoy|la petite tour|st giorgio/i,'redblue',''],
+ [/courtney benham|unanime|reputation|breaux meritage|breaux.*quarter|samuel robert|renieri|quinta das carvalhas/i,'blackgold',''],
+ [/lost mountain/i,'mountain','▲ ▲ ▲'],
+ [/barboursville octagon/i,'octagon','▣'],
+ [/hillsborough ruby nights/i,'ruby',''],
+ [/hillsborough ruby|onyx tannat|opal petit manseng/i,'monogram','ℋ'],
+ [/breaux nebbiolo/i,'parchment',''],
+ [/chrysalis.*nebbiolo/i,'yellow',''],
+ [/halos de jupiter/i,'planet','●'],
+ [/vajra albe/i,'albe','●'],
+ [/mauro veglio/i,'brown','◇'],
+ [/calice/i,'calice','◯'],
+ [/massolino|spier|martin ray|vinum vita|famille masse|maria.s legacy|carlo revello/i,'minimal',''],
+ [/vinsacro/i,'blackgold','V'],
+ [/olarra/i,'whitegold',''],
+ [/san gregorio/i,'vendimias','75'],
+ [/good spirit/i,'parchment',''],
+ [/gelida/i,'blackgold','✣'],
+ [/canvasback/i,'minimal','']
+];
+function artwork(w){
+ const photo=labelPhoto(w);
+ if(photo)return {cls:'real-label',html:'<img src="'+photo+'" alt="" draggable="false">'};
+ const style=labelStyles.find(x=>x[0].test(w.inventoryName||w.name));
+ return {cls:style?'design-'+style[1]:'',html:(style?.[2]?'<span class="vc-label-mark">'+esc(style[2])+'</span>':'')+'<strong>'+esc(w.name)+'</strong><small>'+esc(w.vintage)+'</small>'};
+}
+function bottle(w,i){const a=artwork(w);
+ return '<button class="vc-bottle '+type(w)+' label-'+tone(w)+' '+a.cls+' '+(i%2?'reverse':'')+'" data-bottle="'+i+'" aria-label="'+esc(w.vintage+' '+w.name)+'"><span class="vc-bottle-shape"><span class="vc-neck"></span><span class="vc-capsule"></span><span class="vc-body"><span class="vc-label">'+a.html+'</span></span></span></button>';
 }
 function tray(inv){
  const c=state.shelf;if(!c)return '<div class="vc-instruction"><span>↖</span><p>Open a glass door and select a shelf to see its bottles.</p></div>';
  const items=inv.bins[c],cap=Math.max(capacity(c),items.length);
- return '<div class="vc-shelf-head"><div><p class="vc-kicker">'+(c.startsWith('L')?'Left cellar':c.startsWith('R')?'Right cellar':'Wine chiller')+'</p><h3>Shelf '+c+'</h3></div><button class="vc-back" data-retract>Slide shelf in ×</button></div><div class="vc-shelf-caption">'+items.length+' mapped bottle'+(items.length===1?'':'s')+' <span>· Overhead view</span></div><div class="vc-tray" style="--slots:'+cap+'">'+Array.from({length:cap},(_,i)=>items[i]?bottle(items[i],i):'<div class="vc-empty-slot"><span>Empty</span></div>').join('')+'</div><p class="vc-arrangement">Illustrated labels and bottle order; shelf quantities follow inventory.</p><div id="vc-detail">'+details(items[state.bottle])+'</div>';
+ return '<div class="vc-shelf-head"><div><p class="vc-kicker">'+(c.startsWith('L')?'Left cellar':c.startsWith('R')?'Right cellar':'Wine chiller')+'</p><h3>Shelf '+c+'</h3></div><button class="vc-back" data-retract>Slide shelf in ×</button></div><div class="vc-shelf-caption">'+items.length+' mapped bottle'+(items.length===1?'':'s')+' <span>· Overhead view</span></div><div class="vc-tray" style="--slots:'+cap+'">'+Array.from({length:cap},(_,i)=>items[i]?bottle(items[i],i):'<div class="vc-empty-slot"><span>Empty</span></div>').join('')+'</div><p class="vc-arrangement">Actual label photos where available; remaining labels are illustrated. Bottle order is approximate.</p><div id="vc-detail">'+details(items[state.bottle])+'</div>';
 }
 function details(w){if(!w)return '<p class="vc-instruction-text">'+(state.shelf?'Select a bottle to see its wine details.':'')+'</p>';
- return '<article class="vc-detail-card"><div class="vc-detail-top"><div><p class="vc-kicker">'+esc(w.country||'Wine')+' · '+esc(w.region||'')+'</p><h3>'+esc(w.vintage)+' '+esc(w.name)+'</h3></div><button class="vc-back" data-clear-bottle aria-label="Close wine details">×</button></div><p>'+esc(w.style||w.grape||'')+'</p><div class="vc-detail-meta"><span>'+esc(w.status||'Ask host')+'</span><span>'+esc(w.window||'Ask host')+'</span></div>'+(w.flavor?'<p><b>Character:</b> '+esc(w.flavor)+'</p>':'')+(w.pair?'<p><b>Pairings:</b> '+esc(w.pair)+'</p>':'')+'<p class="vc-host">Please ask the host before opening a bottle.</p></article>';
+ const photo=labelPhoto(w); return '<article class="vc-detail-card"><div class="vc-detail-top"><div><p class="vc-kicker">'+esc(w.country||'Wine')+' · '+esc(w.region||'')+'</p><h3>'+esc(w.vintage)+' '+esc(w.name)+'</h3></div><button class="vc-back" data-clear-bottle aria-label="Close wine details">×</button></div>'+(photo?'<figure class="vc-detail-label"><img src="'+photo+'" alt="'+esc(w.name)+' actual label"><figcaption>Actual bottle label</figcaption></figure>':'<p class="vc-label-source">Illustrated label</p>')+'<p>'+esc(w.style||w.grape||'')+'</p><div class="vc-detail-meta"><span>'+esc(w.status||'Ask host')+'</span><span>'+esc(w.window||'Ask host')+'</span></div>'+(w.flavor?'<p><b>Character:</b> '+esc(w.flavor)+'</p>':'')+(w.pair?'<p><b>Pairings:</b> '+esc(w.pair)+'</p>':'')+'<p class="vc-host">Please ask the host before opening a bottle.</p></article>';
 }
 function draw(scroll=false){
  if(!host||location.hash!=='#cellar')return;
