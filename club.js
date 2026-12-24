@@ -1,6 +1,6 @@
 import { auth, isOwner, login, logout, observeAuth } from './firebase-menu.js?v=2';
 import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
-import { sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import { sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, GoogleAuthProvider, signInWithPopup } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 const db = getFirestore(auth.app);
 const $ = id => document.getElementById(id);
 const status = msg => $('status').textContent = msg;
@@ -16,6 +16,23 @@ function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); 
 function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
 const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);return url.toString()};
+$('googleSignIn').onclick=async()=>{
+  const button=$('googleSignIn');
+  button.disabled=true;
+  try {
+    const provider=new GoogleAuthProvider();
+    provider.setCustomParameters({prompt:'select_account'});
+    await signInWithPopup(auth,provider);
+    // Authentication alone confers no membership; session() verifies
+    // an existing member or an invitation tied to this verified email.
+  } catch(err) {
+    if(err.code==='auth/account-exists-with-different-credential'){
+      status('This email already uses another sign-in method. Use your email sign-in link instead.');
+    }else{
+      status('Google sign-in could not be completed. Try again or use an email sign-in link.');
+    }
+  } finally {button.disabled=false}
+};
 setBusy($('emailForm'),async()=>{
   const email=cleanEmail($('email').value);
   await sendSignInLinkToEmail(auth,email,{url:linkFor(code),handleCodeInApp:true});
