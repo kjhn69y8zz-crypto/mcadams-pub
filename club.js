@@ -1,0 +1,105 @@
+import { auth, isOwner, login, logout, observeAuth } from './firebase-menu.js?v=2';
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+const db = getFirestore(auth.app);
+const $ = id => document.getElementById(id);
+const status = msg => $('status').textContent = msg;
+const params = new URLSearchParams(location.search);
+const raw = params.get('invite') || '';
+const code = /^[a-f0-9]{48}$/.test(raw) ? raw : '';
+const office = params.get('office') === '1';
+const ref = (col,id) => doc(db,col,id);
+const settings = ref('club','settings');
+const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel','ownerLogin'];
+let generation=0, stopMember, bookOpen=false;
+function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
+function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
+function cleanEmail(s){return s.trim().toLowerCase()}
+const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);return url.toString()};
+setBusy($('emailForm'),async()=>{
+  const email=cleanEmail($('email').value);
+  await sendSignInLinkToEmail(auth,email,{url:linkFor(code),handleCodeInApp:true});
+  try{localStorage.setItem('mcadamsSignInEmail',email)}catch{}
+  status('Check your email for your private sign-in link.');
+});
+async function finish(email){
+  await signInWithEmailLink(auth,cleanEmail(email),location.href);
+  try{localStorage.removeItem('mcadamsSignInEmail')}catch{}
+  history.replaceState({},'',linkFor(code));
+  await session(auth.currentUser);
+}
+setBusy($('completeForm'),()=>finish($('confirmEmail').value));
+setBusy($('ownerForm'),async()=>{await login(cleanEmail($('ownerEmail').value),$('ownerPass').value);$('ownerPass').value=''});
+$('signout').onclick=async()=>{await logout(); status('Signed out.')};
+setBusy($('joinForm'),async()=>{
+  const user=auth.currentUser;
+  if(!user?.emailVerified||!code||!$('honor').checked)return;
+  const name=$('name').value.trim();
+  if(name.length<2||name.length>80)throw Error('Invalid name');
+  const inv=ref('invitations',code), member=ref('members',user.uid);
+  await runTransaction(db,async tx=>{
+    const [i,m,s]=await Promise.all([tx.get(inv),tx.get(member),tx.get(settings)]);
+    if(m.exists()||!s.data()?.bookOpen||i.data()?.state!=='open'||i.data()?.email!==user.email||i.data()?.expiresAt?.toMillis()<=Date.now())throw Error('Invalid invitation');
+    tx.set(member,{name,email:user.email,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:code,physicalSigned:false});
+    tx.update(inv,{state:'used',usedBy:user.uid,usedAt:serverTimestamp()});
+  });
+  await session(user);
+});
+async function session(user){
+  const n=++generation;
+  stopMember?.(); stopMember=null;show();$('signout').hidden=!user;
+  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':'An invitation is required to join.');return}
+  if(isOwner(user)){show('ownerPanel');status('Welcome, Publican.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
+  if(!user.emailVerified){status('Your email must be verified to enter.');return}
+  try{
+    const member=ref('members',user.uid);
+    const m=await getDoc(member);if(n!==generation)return;
+    if(m.exists()){
+      stopMember=onSnapshot(member,s=>{
+        if(n!==generation)return;
+        const d=s.data();
+        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.')}
+        else{show();status('This membership is not currently active. Contact the Publican.')}
+      },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
+    }
+    if(!code){status('No active membership found. Ask the Publican for a personal invitation.');return}
+    const [i,s]=await Promise.all([getDoc(ref('invitations',code)),getDoc(settings)]);if(n!==generation)return;
+    const d=i.data();
+    if(s.data()?.bookOpen&&d?.email===user.email&&d.state==='open'&&d.expiresAt.toMillis()>Date.now()){
+      show('joinPanel');status('Your invitation is verified. Sign the Book to join.');
+    }else status('The invitation is unavailable, expired, used, or the Book is closed.');
+  }catch{if(n===generation){show();status('Membership cannot be verified. Contact the Publican.');}}
+}
+function row(parent, line, actions=[]){
+  const div=document.createElement('div');div.className='entry';
+  const p=document.createElement('p');p.textContent=line;div.append(p);
+  for(const [label,action] of actions){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await action();await drawOffice()}catch{status('Unable to save the change.')}finally{b.disabled=false}};div.append(b)}
+  parent.append(div);
+}
+async function drawOffice(){
+  if(!isOwner(auth.currentUser))throw Error('Owner required');
+  const [s,invitations,members]=await Promise.all([getDoc(settings),getDocs(collection(db,'invitations')),getDocs(collection(db,'members'))]);
+  bookOpen=s.data()?.bookOpen===true;
+  $('bookStatus').textContent=bookOpen?'The Book is open to invited guests.':'The Book is closed to new members.';
+  $('bookToggle').textContent=bookOpen?'Close the Book':'Open the Book';
+  $('invites').replaceChildren();$('members').replaceChildren();
+  for(const i of invitations.docs){const d=i.data(),expired=d.expiresAt.toMillis()<=Date.now();row($('invites'),d.email+' · '+(expired&&d.state==='open'?'expired':d.state),d.state==='open'?[['Revoke invitation',()=>updateDoc(i.ref,{state:'revoked'})]]:[])}
+  for(const m of members.docs){const d=m.data();let actions=[];
+    if(!d.physicalSigned)actions.push(['Record physical signing',async()=>{if(confirm('Record that the physical Book has been signed?'))await updateDoc(m.ref,{physicalSigned:true,physicalSignedAt:serverTimestamp()})}]);
+    actions.push([d.status==='active'?'Suspend access':'Restore access',async()=>{if(confirm('Change this member’s access?'))await updateDoc(m.ref,{status:d.status==='active'?'suspended':'active',statusChangedAt:serverTimestamp()})}]);
+    row($('members'),d.name+' · '+d.status+' · '+(d.physicalSigned?'physical signature recorded':'digital signature'),actions);
+  }
+}
+$('bookToggle').onclick=async()=>{try{await setDoc(settings,{bookOpen:!bookOpen,updatedAt:serverTimestamp()});await drawOffice()}catch{status('Unable to change the Book’s status.')}};
+setBusy($('inviteForm'),async()=>{
+  if(!bookOpen)throw Error('Book closed');
+  const email=cleanEmail($('inviteEmail').value),bytes=crypto.getRandomValues(new Uint8Array(24));
+  const id=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  await setDoc(ref('invitations',id),{email,state:'open',createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+14*86400000)});
+  $('inviteLink').value=linkFor(id);$('newLink').hidden=false;status('Personal invitation created. Send it only to the intended recipient.');await drawOffice();
+});
+$('copyInvite').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteLink').value);status('Invitation copied.')}catch{$('inviteLink').select();status('Select and copy the invitation link.')}};
+if(isSignInWithEmailLink(auth,location.href)){
+  let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
+  show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
+}else observeAuth(session);

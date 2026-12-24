@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null && request.auth.uid == 'C7NQ7PWplzZk0VztDwwQjx33Thr2';
+    }
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function memberPath(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+    function invitePath(code) {
+      return /databases/$(database)/documents/invitations/$(code);
+    }
+    function openBook() {
+      return get(/databases/$(database)/documents/club/settings).data.bookOpen == true;
+    }
+    function validInvite(code) {
+      let i = get(invitePath(code)).data;
+      return verified() && openBook() && i.email == request.auth.token.email
+        && i.state == 'open' && i.expiresAt > request.time;
+    }
+    function activeMember() {
+      return verified() && get(memberPath(request.auth.uid)).data.status == 'active'
+        && get(memberPath(request.auth.uid)).data.email == request.auth.token.email;
+    }
+    // Keep existing menu integrations operating until their private-data migration.
+    match /menu/{section} {
+      allow get: if section in ['wine', 'whiskey', 'beer', 'games'];
+      allow create, update: if owner() && section in ['wine', 'whiskey', 'beer', 'games']
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['items', 'updatedAt'])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 500
+        && request.resource.data.updatedAt is timestamp;
+    }
+    // Preserve prior signatures for owner review. They no longer confer access.
+    match /bookSignatures/{signatureId} {
+      allow read: if owner();
+    }
+    match /club/settings {
+      allow get: if owner() || verified();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['bookOpen','updatedAt'])
+        && request.resource.data.keys().hasAll(['bookOpen','updatedAt'])
+        && request.resource.data.bookOpen is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /invitations/{code} {
+      allow get: if owner() || (verified() && resource.data.email == request.auth.token.email);
+      allow list: if owner();
+      allow create: if owner()
+        && code.matches('^[a-f0-9]{48}$')
+        && request.resource.data.keys().hasOnly(['email','state','createdAt','expiresAt'])
+        && request.resource.data.keys().hasAll(['email','state','createdAt','expiresAt'])
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.state == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(31,'d');
+      allow update: if (owner() && resource.data.state == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+        && request.resource.data.state == 'revoked')
+        || (validInvite(code) && !exists(memberPath(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','usedBy','usedAt'])
+        && request.resource.data.state == 'used'
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt == request.time
+        && getAfter(memberPath(request.auth.uid)).data.inviteCode == code
+        && getAfter(memberPath(request.auth.uid)).data.status == 'active');
+    }
+    match /members/{uid} {
+      allow get: if owner() || (verified() && uid == request.auth.uid);
+      allow list: if owner();
+      allow create: if verified() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned'])
+        && request.resource.data.keys().hasAll(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'active' && request.resource.data.accepted == true
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.physicalSigned == false
+        && request.resource.data.inviteCode is string
+        && validInvite(request.resource.data.inviteCode)
+        && getAfter(invitePath(request.resource.data.inviteCode)).data.state == 'used'
+        && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == uid;
+      // Owner may record ceremonies or suspend access. Permanent expulsion
+      // requires a future Council voting workflow, not a unilateral delete.
+      allow update: if owner() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['physicalSigned','physicalSignedAt'])
+          && request.resource.data.physicalSigned == true
+          && request.resource.data.physicalSignedAt == request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusChangedAt'])
+          && request.resource.data.status in ['active','suspended']
+          && request.resource.data.statusChangedAt == request.time));
+    }
+    match /memberContent/{id} {
+      allow read: if owner() || activeMember();
+      allow write: if owner();
+    }
+  }
+}
