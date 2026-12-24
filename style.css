@@ -41,3 +41,38 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .home-route #content{display:block;width:100%;max-width:900px;box-sizing:border-box;margin:auto;padding:8px 16px 22px}.home-route .pub-feature{color:var(--ink);background:var(--paper)}.home-route .feature-games{background:#e8eddc}
 
 .seamus-portrait{max-width:255px;margin:12px 20px 12px 0;float:left}.seamus-portrait img{display:block;width:100%;border-radius:8px;border:1px solid #b9a178}.seamus-portrait figcaption,.construction-photo figcaption{font:italic 13px Georgia;color:#6d5b40;margin-top:7px}.pub-article section:after{content:"";display:block;clear:both}.buildout-nav{display:flex;flex-wrap:wrap;gap:8px}.build-list{margin:15px 0}.build-list dt{font-weight:bold;margin-top:15px}.build-list dd{margin:5px 0 0;line-height:1.5}.build-entry{border-top:1px solid #c9b990;padding:16px 0}.build-entry h4{font:700 21px Georgia;margin:3px 0 9px}.construction-photo{margin:8px 0}.construction-photo img{width:100%;display:block;border-radius:6px}.pub-article section[id]{scroll-margin-top:90px}@media(max-width:540px){.seamus-portrait{float:none;max-width:210px;margin:10px auto 16px}.seamus-portrait figcaption{text-align:center}}
+
+/* The Book of Blarney: a closed cover leading to a living register. */
+.book-invitation{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;overflow:hidden;border:1px solid #a88c57;border-radius:8px;background:#15372d;color:#fff0cf;text-decoration:none;box-shadow:0 4px 14px #22190e25;margin:18px 0}
+.pub-home-links .book-invitation{grid-column:1/-1;margin:0;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+.book-invitation img{display:block;width:100%;height:auto;aspect-ratio:3/2;object-fit:cover}
+.book-invitation-copy{display:flex;flex-direction:column;align-items:flex-start;padding:clamp(14px,3vw,28px);gap:10px}
+.book-invitation-copy .feature-kicker{color:#e0be7f;margin:0;line-height:1.5}
+.book-invitation-copy strong{font:700 clamp(21px,3vw,29px)/1.16 Georgia,serif;color:#fff1d3}
+.book-invitation-copy>span:not(.feature-kicker):not(.book-open-label){font-size:16px;color:#efe1c3;line-height:1.4}
+.book-open-label{display:inline-block;background:#dfb45d;color:#132c26;border-radius:4px;padding:10px 14px;font:700 14px system-ui}
+.book-invitation:hover .book-open-label,.book-invitation:focus-visible .book-open-label{background:#f6d48f}
+.book-invitation:focus-visible{outline:3px solid #9e742a;outline-offset:3px}
+.book-signing{max-width:960px;margin:auto;color:#4c3521}
+.book-nav{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+.book-nav a{color:var(--navy);font:600 14px system-ui}
+.book-signing>h2{text-align:center;font-size:clamp(27px,4vw,42px);margin:0 0 19px;color:var(--navy)}
+.open-book{display:grid;grid-template-columns:1fr 1fr;position:relative;border:8px solid #253b28;border-radius:9px 12px 12px 9px;background:#423021;box-shadow:0 6px 0 #8b6a3e,0 10px 0 #c7a46e,0 13px 0 #263b26,0 19px 22px #3d2c2240;perspective:1200px}
+.book-leaf{min-width:0;padding:clamp(21px,4vw,38px);border-radius:3px 10px 7px 3px;background-color:#f1e1bc;color:#4a3526;border:1px solid #c5a570;box-shadow:inset 0 0 28px #b68b4755;overflow-wrap:break-word}
+.book-blessing{background-image:linear-gradient(90deg,#d3b47c44 0%,transparent 13%,transparent 86%,#9e774b42 100%);text-align:center;border-radius:8px 2px 2px 6px}
+.book-signature-leaf{background-image:linear-gradient(90deg,#88613943 0%,transparent 12%,transparent 88%,#b2874240 100%);margin:0;transform-origin:left center;animation:openBookLeaf .65s cubic-bezier(.21,.8,.29,1) both}
+@keyframes openBookLeaf{from{transform:rotateY(-78deg);opacity:.35}to{transform:rotateY(0);opacity:1}}
+.book-kicker{font:700 12px/1.5 Georgia;letter-spacing:.16em;color:#76572e;margin:0 0 15px}
+.book-leaf h3{font:700 clamp(22px,3vw,28px)/1.2 Georgia;margin:0 0 14px;color:#4c351f}
+.book-verse{font:italic 17px/1.85 Georgia;color:#735235;margin:20px 0;overflow-wrap:normal}
+.book-translation{border-top:1px solid #bda477;padding-top:17px}
+.book-blessing a{font:600 13px system-ui;color:#65451d}
+.book-leaf p{line-height:1.5}
+.book-signature-leaf form{gap:12px}
+.book-signature-leaf input#signature-name{border:0;border-bottom:1px solid #94733f;border-radius:0;padding:12px 3px 6px;background:#fff8e444;font:italic 21px Georgia;color:#4c3521}
+.book-signature-leaf input#signature-name:focus{outline:2px solid #9e742a;outline-offset:3px}
+.book-signature-leaf button{background:#254c39;border-color:#96733e;color:#fff4dc}
+.book-signature-leaf .form-note{color:#655741}
+.book-footnote{text-align:center;font-style:italic;margin:28px 0 5px}
+@media(max-width:600px){.book-invitation,.pub-home-links .book-invitation{grid-template-columns:1fr}.book-invitation img{aspect-ratio:3/2;max-height:230px}.book-invitation-copy{padding:18px}.book-open-label{font-size:14px}.open-book{grid-template-columns:1fr;border-width:6px;gap:3px}.book-signature-leaf{order:-1;border-radius:6px;padding:22px 20px}.book-blessing{padding:20px;border-radius:5px}.book-signing .book-verse{font-size:16px}.book-nav{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.book-signature-leaf{animation:none}}
