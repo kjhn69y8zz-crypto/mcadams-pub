@@ -1,4 +1,4 @@
-import {watchMenu} from './firebase-menu.js';
+import {watchMenu} from './firebase-menu.js?v=2';
 const data=window.PUB_DATA;
 const original=data.wines.slice();
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\bch\b/g,'chateau').replace(/\bcab sauv\b/g,'cabernet sauvignon').replace(/\bcdp\b/g,'chateauneuf du pape').replace(/\b(19|20)\d\d\b/g,'').replace(/[^a-z0-9]+/g,' ').trim();
