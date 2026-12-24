@@ -1,6 +1,7 @@
-const CACHE='mcadams-pub-v9';
-const ASSETS=['./','./index.html','./style.css?v=5','./app.js?v=6','./data.js?v=3','./fc-barcade.png','./crest.jpg','./icon-192.png','./icon-512.png','./manifest.webmanifest','./whiskey-guide.pdf','./wine-guide.pdf','./live.js?v=4','./labels.js?v=2','./labels-2.js?v=2','./labels-3.js?v=2','./labels-4.js?v=2','./labels-5.js?v=2','./labels-6.js?v=2','./labels-7.js?v=2','./labels-8.js?v=2','./labels-9.js?v=1','./cellar.js?v=3','./firebase-menu.js','./admin.html','./admin.js?v=3'];
+const CACHE='mcadams-pub-v10';
+const ASSETS=['./','./index.html','./style.css?v=5','./app.js?v=7','./data.js?v=3','./fc-barcade.png','./crest.jpg','./icon-192.png','./icon-512.png','./manifest.webmanifest','./whiskey-guide.pdf','./wine-guide.pdf','./live.js?v=4','./labels.js?v=2','./labels-2.js?v=2','./labels-3.js?v=2','./labels-4.js?v=2','./labels-5.js?v=2','./labels-6.js?v=2','./labels-7.js?v=2','./labels-8.js?v=2','./labels-9.js?v=1','./cellar.js?v=3','./firebase-menu.js','./admin.html','./admin.js?v=3'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('mcadams-pub-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy));}return r;}).catch(()=>caches.match(e.request).then(r=>r|| (e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))));});
+
 
