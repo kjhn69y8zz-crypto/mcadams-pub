@@ -1,0 +1,102 @@
+name: Test private club rules
+on:
+  push:
+    branches: [private-club-membership]
+  pull_request:
+    paths: [firestore.rules, club.js, '.github/workflows/club-rules.yml']
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install test dependencies
+        run: npm install --no-save --package-lock=false firebase@11.10.0 @firebase/rules-unit-testing@4.0.1 firebase-tools@14.0.0
+      - name: Exercise rules against an isolated demo project
+        run: |
+          printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > firebase.test.json
+          cat > club-rules-test.mjs <<'EOF'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          import {initializeTestEnvironment,assertSucceeds as ok,assertFails as deny} from '@firebase/rules-unit-testing';
+          import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp,Timestamp,runTransaction} from 'firebase/firestore';
+          const env=await initializeTestEnvironment({projectId:'demo-mcadams-pub',firestore:{rules:readFileSync('firestore.rules','utf8')}});
+          const owner=env.authenticatedContext('C7NQ7PWplzZk0VztDwwQjx33Thr2').firestore();
+          const guest=env.authenticatedContext('guest',{email:'guest@example.com',email_verified:true}).firestore();
+          const other=env.authenticatedContext('other',{email:'other@example.com',email_verified:true}).firestore();
+          const unverified=env.authenticatedContext('unverified',{email:'guest@example.com',email_verified:false}).firestore();
+          const anon=env.unauthenticatedContext().firestore();
+          const code=n=>n.toString(16).padStart(48,'0');
+          const ref=(db,c,id)=>doc(db,c,id);
+          const settings=db=>ref(db,'club','settings');
+          const inv=(db,id)=>ref(db,'invitations',id);
+          const mem=(db,id)=>ref(db,'members',id);
+          const content=db=>ref(db,'memberContent','news');
+          const book=(db,bookOpen)=>setDoc(settings(db),{bookOpen,updatedAt:serverTimestamp()});
+          const issue=(db,id)=>setDoc(inv(db,id),{email:'guest@example.com',state:'open',createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+86400000)});
+          const registration=(id,email)=>({name:'Test Member',email,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:id,physicalSigned:false});
+          const redeem=(db,uid,email,id)=>runTransaction(db,async tx=>{
+            await Promise.all([tx.get(inv(db,id)),tx.get(mem(db,uid)),tx.get(settings(db))]);
+            tx.set(mem(db,uid),registration(id,email));
+            tx.update(inv(db,id),{state:'used',usedBy:uid,usedAt:serverTimestamp()});
+          });
+          try {
+            await env.clearFirestore();
+            await env.withSecurityRulesDisabled(async ctx=>{
+              const db=ctx.firestore();
+              await setDoc(ref(db,'menu','wine'),{items:[],updatedAt:Timestamp.now()});
+              await setDoc(ref(db,'bookSignatures','old'),{name:'Prior signature'});
+              await setDoc(content(db),{message:'Members only'});
+              await setDoc(inv(db,code(2)),{email:'guest@example.com',state:'open',createdAt:Timestamp.now(),expiresAt:Timestamp.fromMillis(Date.now()-1000)});
+            });
+            await ok(getDoc(ref(anon,'menu','wine')));
+            await deny(getDoc(ref(anon,'bookSignatures','old')));
+            await ok(getDoc(ref(owner,'bookSignatures','old')));
+            await deny(setDoc(ref(anon,'bookSignatures','spam'),{name:'Spam'}));
+            await deny(getDoc(mem(anon,'guest')));
+            await deny(getDoc(content(guest)));
+            await deny(getDocs(collection(guest,'members')));
+            await deny(issue(guest,code(1)));
+            await ok(book(owner,true));
+            await deny(book(guest,false));
+            await ok(issue(owner,code(1)));
+            await deny(getDoc(inv(other,code(1))));
+            await deny(getDoc(inv(unverified,code(1))));
+            await deny(redeem(other,'other','other@example.com',code(1)));
+            await deny(redeem(unverified,'unverified','guest@example.com',code(1)));
+            await deny(setDoc(mem(guest,'guest'),registration(code(1),'guest@example.com')));
+            await deny(updateDoc(inv(guest,code(1)),{state:'used',usedBy:'guest',usedAt:serverTimestamp()}));
+            await ok(book(owner,false));
+            await deny(redeem(guest,'guest','guest@example.com',code(1)));
+            await ok(book(owner,true));
+            await deny(redeem(guest,'guest','guest@example.com',code(2)));
+            await ok(issue(owner,code(3)));
+            await ok(updateDoc(inv(owner,code(3)),{state:'revoked'}));
+            await deny(redeem(guest,'guest','guest@example.com',code(3)));
+            await ok(redeem(guest,'guest','guest@example.com',code(1)));
+            const m=await ok(getDoc(mem(guest,'guest')));
+            assert.equal(m.data().status,'active');
+            assert.equal(m.data().physicalSigned,false);
+            assert.equal((await getDoc(inv(owner,code(1)))).data().state,'used');
+            await deny(redeem(guest,'guest','guest@example.com',code(1)));
+            await deny(getDoc(mem(other,'guest')));
+            await ok(getDoc(content(guest)));
+            await deny(updateDoc(mem(guest,'guest'),{physicalSigned:true,physicalSignedAt:serverTimestamp()}));
+            await ok(updateDoc(mem(owner,'guest'),{physicalSigned:true,physicalSignedAt:serverTimestamp()}));
+            await ok(updateDoc(mem(owner,'guest'),{status:'suspended',statusChangedAt:serverTimestamp()}));
+            await deny(getDoc(content(guest)));
+            await ok(updateDoc(mem(owner,'guest'),{status:'active',statusChangedAt:serverTimestamp()}));
+            await ok(getDoc(content(guest)));
+            console.log('PASS: invitation-only membership and access rules');
+          } finally {await env.cleanup();}
+          EOF
+          npx firebase emulators:exec --only firestore --project demo-mcadams-pub --config firebase.test.json 'node club-rules-test.mjs'
