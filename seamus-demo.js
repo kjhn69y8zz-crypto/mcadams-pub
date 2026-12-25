@@ -9,12 +9,12 @@ function seamusDemoPage(options={}) {
     },
     darts: {
       label: 'Pub game', title: 'A game of darts',
-      fields: '<label for="sd-winner">Who won the game?</label><select id="sd-winner"><option value="Nora">Nora beat Finn</option><option value="Finn">Finn beat Nora</option></select><label class="sd-check"><input id="sd-ratified" type="checkbox" checked> The game is ratified for the season</label><label class="sd-check"><input id="sd-confirmed" type="checkbox"> The other player confirms the result</label>',
-      prompt: '“A fine game, no doubt. But who won, and will the other player swear to it?”'
+      fields: '<label for="sd-winner">Who won the game?</label><select id="sd-winner"><option value="Nora">Nora beat Finn</option><option value="Finn">Finn beat Nora</option></select><label class="sd-check"><input id="sd-ratified" type="checkbox" checked> The game is ratified for the season</label>',
+      prompt: '“A fine game, no doubt. Who won? One honest report will do.”'
     },
     tabletop: {
       label: 'Tabletop', title: 'Three-player Trivial Pursuit',
-      fields: '<p>Sample finish: <strong>Nora first, Casey second, Finn third.</strong></p><label class="sd-check"><input id="sd-ratified" type="checkbox" checked> The game is ratified for the season</label><label class="sd-check"><input id="sd-confirmed" type="checkbox"> A second player confirms the finishing order</label>',
+      fields: '<p>Sample finish: <strong>Nora first, Casey second, Finn third.</strong></p><label class="sd-check"><input id="sd-ratified" type="checkbox" checked> The game is ratified for the season</label>',
       prompt: '“There can be only one winner, but second place deserves its due.”'
     },
     fitness: {
@@ -26,6 +26,10 @@ function seamusDemoPage(options={}) {
       label: 'Adventure / Outdoors', title: 'Log time in nature',
       fields: '',
       prompt: '“Fresh air and good company. No need to race anyone; tell me how you spent your time outdoors.”'
+    },
+    social: {
+      label: 'Social fellowship', title: 'The Good Craic · log a gathering', fields: '',
+      prompt: '“A good gathering is a victory for everyone. Who brought the company together?”'
     },
     fishing: {
       label: 'Fishing', title: 'Fishing · report a bass catch',
@@ -43,11 +47,11 @@ function seamusDemoPage(options={}) {
   content.innerHTML =
     '<article class="pub-article sd-page"><a class="back-link" href="#blarney">← The Blarney Games</a>' +
     '<div class="sd-intro"><img class="sd-portrait" src="seamus-vintage.png" alt="Old-time photographic portrait of Séamus O’Rules with his ledger" onerror="this.hidden=true">'+
-    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Submit a practice game or log a fitness or outdoor activity. Séamus will review the claim and show how another player could confirm the result.</p><p class="sd-small">Practice only: the public roster contains fictional signatories. Use only fictional guest names and example emails. No email is sent, saved permanently or added to official records.</p></div></div>'+
+    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Submit a practice game, gathering, fitness or outdoor activity. One signed participant reports the event for everyone. Séamus will record it once, subject to the Duke’s ruling.</p><p class="sd-small">Practice only: the public roster contains fictional signatories. Use only fictional guest names and example emails. No email is sent, saved permanently or added to official records.</p></div></div>'+
     '<section class="sd-panel" aria-labelledby="sd-select-title"><h3 id="sd-select-title">Choose a claim</h3><div class="sd-choices" role="group" aria-label="Practice submissions and sample claims"></div>'+
     '<div class="sd-claim"><h4 id="sd-claim-title"></h4><p class="sd-keeper" id="sd-prompt"></p><form id="sd-form"><div id="sd-fields"></div><button class="sd-primary" type="submit">Ask Séamus to rule</button></form></div>'+
     '<div id="sd-verdict" class="sd-verdict" role="status" aria-live="polite"><p>Choose your details, then ask Séamus to rule.</p></div></section>'+
-    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">This is a session-only demonstration of the Blarney Ledger. Friendly, pending and simulated official games are visible; practice-only results are excluded. No official scores or emails are sent.</p><div id="sd-records"></div><h4>Player records</h4><p class="sd-small">Confirmed games, fishing catch records and participation activity totals. No wins or losses for Fitness or Adventure.</p><div id="sd-stats"></div></section>'+
+    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">This is a session-only demonstration of the Blarney Ledger. Friendly, pending and simulated official games are visible; practice-only results are excluded. No official scores or emails are sent.</p><div id="sd-records"></div><h4>Player records</h4><p class="sd-small">Recorded games, fishing catch records and participation totals. No wins or losses for Fitness, Adventure or Social Fellowship.</p><div id="sd-stats"></div></section>'+
     '<p class="sd-small">The Duke of Blarney has the final ruling, after consulting the Esteemed Council of Blarney. Official weighting is still being finalized.</p><p><a class="pill" href="#blarney">Return to the Blarney Games</a></p></article>';
   const $ = s => content.querySelector(s);
   const picks = $('.sd-choices');
@@ -59,10 +63,11 @@ function seamusDemoPage(options={}) {
     $('#sd-claim-title').textContent = s.title;
     $('#sd-prompt').textContent = s.prompt;
     $('#sd-fields').innerHTML = s.fields;
-    $('#sd-form .sd-primary').textContent = key==='submit'?'Submit game to Séamus':key==='fitness'||key==='outdoors'?'Log activity with Séamus':key==='fishing'?'Record catch with Séamus':'Ask Séamus to rule';
+    $('#sd-form .sd-primary').textContent = key==='submit'?'Submit game to Séamus':key==='fitness'||key==='outdoors'||key==='social'?'Log activity with Séamus':key==='fishing'?'Record catch with Séamus':'Ask Séamus to rule';
     if (key==='submit') initPracticeFields();
     if(key==='fitness'||key==='outdoors')initActivityFields(key);
     if(key==='fishing')initFishingFields();
+    if(key==='social')initSocialFields();
     verdict.className = 'sd-verdict';
     verdict.innerHTML = key==='submit'?'<p>Enter a completed game and submit it for review.</p>':'<p>Choose your details, then ask Séamus to rule.</p>';
   }
@@ -75,7 +80,7 @@ function seamusDemoPage(options={}) {
     const list = $('#sd-records');
     list.replaceChildren();const tally=new Map();
     for(const r of records.values())if(r.confirmed&&r.players)for(const p of r.players){if(!p.member)continue;const key=JSON.stringify([p.name,r.gameKey]);const t=tally.get(key)||{name:p.name,game:r.gameKey,played:0,wins:0};t.played++;if(p.group===0)t.wins++;tally.set(key,t)}
-    const stats=$('#sd-stats');stats.replaceChildren();for(const t of tally.values()){const p=document.createElement('p');p.textContent=t.name+' · '+t.game+' · '+t.played+' played · '+t.wins+' wins · '+Math.round(100*t.wins/t.played)+'% win rate';stats.append(p)}const activityTotals=new Map(),fishingTotals=new Map();for(const r of records.values()){if(r.activity)for(const name of r.activity.members){const k=JSON.stringify([name,r.activity.category]);activityTotals.set(k,(activityTotals.get(k)||0)+r.activity.points)}if(r.catch){const list=fishingTotals.get(r.catch.member)||[];list.push(r.catch.length);fishingTotals.set(r.catch.member,list)}}for(const [k,points] of activityTotals){const [name,category]=JSON.parse(k);stats.append(make('p',name+' · '+category+' · '+Number(points.toFixed(2))+' participation credits'))}for(const [name,lengths] of fishingTotals){const top=lengths.sort((a,b)=>b-a).slice(0,5);stats.append(make('p',name+' · Fishing · '+top.length+' verified catch(es) in top five · '+Number(top.reduce((a,b)=>a+b,0).toFixed(2))+' inches total'))}if(!tally.size&&!activityTotals.size&&!fishingTotals.size)stats.textContent='No confirmed results yet.';
+    const stats=$('#sd-stats');stats.replaceChildren();for(const t of tally.values()){const p=document.createElement('p');p.textContent=t.name+' · '+t.game+' · '+t.played+' played · '+t.wins+' wins · '+Math.round(100*t.wins/t.played)+'% win rate';stats.append(p)}const activityTotals=new Map(),fishingTotals=new Map();for(const r of records.values()){if(r.social)for(const [name,points] of Object.entries(r.social)){const k=JSON.stringify([name,'The Good Craic']);activityTotals.set(k,(activityTotals.get(k)||0)+points)}if(r.activity)for(const name of r.activity.members){const k=JSON.stringify([name,r.activity.category]);activityTotals.set(k,(activityTotals.get(k)||0)+r.activity.points)}if(r.catch){const list=fishingTotals.get(r.catch.member)||[];list.push(r.catch.length);fishingTotals.set(r.catch.member,list)}}for(const [k,points] of activityTotals){const [name,category]=JSON.parse(k);stats.append(make('p',name+' · '+category+' · '+Number(points.toFixed(2))+' participation credits'))}for(const [name,lengths] of fishingTotals){const top=lengths.sort((a,b)=>b-a).slice(0,5);stats.append(make('p',name+' · Fishing · '+top.length+' verified catch(es) in top five · '+Number(top.reduce((a,b)=>a+b,0).toFixed(2))+' inches total'))}if(!tally.size&&!activityTotals.size&&!fishingTotals.size)stats.textContent='No confirmed results yet.';
     if (!records.size) {
       const p=document.createElement('p');p.className='sd-empty';p.textContent='Nothing in the practice ledger yet.';list.append(p);return;
     }
@@ -101,7 +106,7 @@ function seamusDemoPage(options={}) {
       '<div id="sd-custom-variant" hidden><label for="sd-variant-name">Variant name</label><input id="sd-variant-name" maxlength="70"></div>'+
       '<div id="sd-series" hidden><label for="sd-series-name">Competition name</label><input id="sd-series-name" maxlength="80" placeholder="e.g. 2027 family fantasy football league"><label for="sd-start">Start date</label><input id="sd-start" type="date"><p class="sd-small">Report the final standings once. Individual rounds may be logged as friendly results instead of double-counting the Cup.</p></div>'+
       '<label for="sd-date" id="sd-date-label">Date played</label><input id="sd-date" type="date" required>'+
-      '<label for="sd-setting">Competition setting</label><select id="sd-setting"><option value="club">Among members / invited guests</option><option value="external">External event or league · members vs outsiders</option></select><p id="sd-external-help" class="sd-small" hidden>Report a public event or mixed league with at least two signed members. Outsiders do not need to sign; use anonymous opponent or team entries. Include event name, score or standings and supporting evidence in the notes. A second member confirms; the Duke decides Cup weighting.</p>'+
+      '<label for="sd-setting">Competition setting</label><select id="sd-setting"><option value="club">Among members / invited guests</option><option value="external">External event or league · members vs outsiders</option></select><p id="sd-external-help" class="sd-small" hidden>Report a public event or mixed league with at least two signed members. Outsiders do not need to sign; use anonymous opponent or team entries. Include event name, score or standings and supporting evidence in the notes. One signed participant reports; the Duke decides Cup weighting.</p>'+
       '<label for="sd-class">Classification</label><select id="sd-class"><option value="official">Official candidate · seeks Cup credit</option><option value="friendly">Friendly · history only</option><option value="pending">Pending ratification · history only until approval</option><option value="practice">Practice · no historical record</option></select>'+
       '<label for="sd-ratification" id="sd-ratification-label">Simulated Duke’s ruling</label><select id="sd-ratification"><option value="approved">Ratified for this example</option><option value="pending">Awaiting the Duke’s decision</option><option value="declined">Not eligible for Cup credit</option></select>'+
       '<div class="sd-game-layout"><div><label for="sd-format">Game format</label><select id="sd-format"><option value="individual">Individual players</option><option value="doubles">Doubles · 2 vs 2</option><option value="teams">Custom teams · equal or uneven</option></select></div><div id="sd-count-wrap"><label for="sd-count" id="sd-count-label">Number of players</label><select id="sd-count"></select></div></div>'+
@@ -114,7 +119,7 @@ function seamusDemoPage(options={}) {
     const format=$('#sd-format'),count=$('#sd-count'),players=$('#sd-players'),reporter=$('#sd-reporter');
     const teams=()=>format.value!=='individual';const external=()=>$('#sd-setting').value==='external';
     const names=()=>Array.from(players.querySelectorAll('.sd-entrant')).map(el=>({name:el.querySelector('select').value==='guest'?el.querySelector('.sd-guest-name').value.trim():el.querySelector('select').value==='outside'?'Outside '+(teams()?'team ':'competitor ')+(Number(el.dataset.group)+1)+' · '+el.dataset.slot:el.querySelector('select').value,guest:el.querySelector('select').value==='guest',outside:el.querySelector('select').value==='outside',group:Number(el.dataset.group)}));
-    function updateReport(){const prev=reporter.value;reporter.replaceChildren();const data=names();data.forEach((p,i)=>{if(p.name&&!p.guest&&!p.outside&&(external()||p.group>0))addOption(reporter,String(i),p.name)});if([...reporter.options].some(o=>o.value===prev))reporter.value=prev;if(!reporter.options.length)addOption(reporter,'',external()?'Choose a signed participant':'Choose a signed non-winning participant');}
+    function updateReport(){const prev=reporter.value;reporter.replaceChildren();const data=names();data.forEach((p,i)=>{if(p.name&&!p.guest&&!p.outside)addOption(reporter,String(i),p.name)});if([...reporter.options].some(o=>o.value===prev))reporter.value=prev;if(!reporter.options.length)addOption(reporter,'','Choose a signed participant');}
     function entrant(group,i,previous){
       const row=make('div',undefined,'sd-entrant');row.dataset.group=group;row.dataset.slot=i+1;const id='sd-entrant-'+sequence++;
       const sel=make('select');sel.id=id;sel.required=true;addOption(sel,'','Choose a signed member');for(const n of roster)addOption(sel,n);addOption(sel,'guest','Guest not in Book');if(external())addOption(sel,'outside','Outside opponent / team (no invitation)');const lab=make('label',teams()?'Player '+(i+1):ordinal(group+1)+(group===0?' — Winner':''));lab.htmlFor=id;
@@ -162,7 +167,7 @@ function seamusDemoPage(options={}) {
     const val=id=>$('#'+id).value.trim(),players=currentRead(),format=val('sd-format'),extended=val('sd-kind')==='extended',name=val('sd-game')==='other'?val('sd-custom-name'):val('sd-game'),variant=val('sd-variant')==='other'?val('sd-variant-name'):val('sd-variant'),date=val('sd-date'),start=val('sd-start');
     const external=val('sd-setting')==='external',reporter=players[Number(val('sd-reporter'))],classification=val('sd-class'),ratification=external||extended?'pending':val('sd-ratification');
     const distinct=new Set(players.map(p=>p.name.toLowerCase()));
-    if(players.some(p=>!p.name)||distinct.size!==players.length||!val('sd-reporter')&&val('sd-reporter')!=='0'||!reporter||reporter.guest||reporter.outside||(!external&&reporter.group===0)||!name||!date||extended&&(!start||start>date)){showVerdict({state:'refer',status:'More details needed',say:'“A proper account, please.”',rule:'Every player must have a distinct name, a signed non-winning reporter is needed, for an in-club game (any signed participant may report an external event), and dates must be valid.'});return}
+    if(players.some(p=>!p.name)||distinct.size!==players.length||!val('sd-reporter')&&val('sd-reporter')!=='0'||!reporter||reporter.guest||reporter.outside||!name||!date||extended&&(!start||start>date)){showVerdict({state:'refer',status:'More details needed',say:'“A proper account, please.”',rule:'Every player must have a distinct name, any signed participant may report the event, and dates must be valid.'});return}
     
     if((external||extended||name.startsWith('Fantasy'))&&players.filter(p=>!p.guest&&!p.outside&&roster.has(p.name)).length<2){showVerdict({state:'refer',status:'Two signed members required',say:'“Blarney is better in good company.”',rule:'A league or external event needs at least two participating signed members.'});return}
     if(external&&!players.some(p=>p.outside)){showVerdict({state:'refer',status:'No outside opponent entered',say:'“Who played against you?”',rule:'Choose an anonymous outside opponent/team or use the in-club setting.'});return}
@@ -171,12 +176,13 @@ function seamusDemoPage(options={}) {
     const score=val('sd-score'),match=val('sd-match'),gameKey=name+(variant?' · '+variant:'');
     const guests=players.filter(p=>p.guest).map(p=>p.name);
     const title=(external?'External event · ':'')+gameKey+(extended?' · '+val('sd-series-name')+' · '+start+' to '+date:' · '+date);
-    const key='result:'+String(++sequence);
-    const record={title,players,guests,gameKey,details:detail+(score?' · Score: '+score:'')+(match?' · '+match:'')+(val('sd-notes')?' · '+val('sd-notes'):'')+' · Reported by '+reporter.name,classification,ratification,confirmed:false,disputed:false};
+    const key='result:'+JSON.stringify([date,start,name.toLowerCase(),variant.toLowerCase(),match.toLowerCase(),extended?val('sd-series-name').toLowerCase():'',players.map(p=>p.name.toLowerCase()).sort()]);
+    if(records.has(key))return showVerdict({state:'refer',status:'Already recorded',say:'“One game, one entry.”',rule:'An event with the same game, date, players and match label is already in the ledger. Use a distinct match/round label for a genuinely different game.'});
+    const record={title,players,guests,gameKey,details:detail+(score?' · Score: '+score:'')+(match?' · '+match:'')+(val('sd-notes')?' · '+val('sd-notes'):'')+' · Reported by '+reporter.name,classification,ratification,confirmed:true,disputed:false};
     function save(){if(classification!=='practice'){records.set(key,castResult(record));renderLedger()}}
     function review(){
       save();const r=castResult(record);
-      showVerdict({state:record.disputed?'refer':r.pending?'pending':'accepted',status:r.credit,say:record.disputed?'“Two stories, one game. We’ll need to settle this.”':'“A good account from '+reporter.name+'. Into the ledger it goes, subject to the rules.”',rule:classification==='practice'?'Practice result: deliberately excluded from match history.':record.guests.length?'Guest signing pending. No Cup credit until everyone signs and the result is confirmed.':r.pending?'The result remains recorded, awaiting confirmation or the Duke’s ruling.':r.eligible?'All winning members receive one win for the event, not a win per opponent. Other members are recorded in finishing order. Final Cup weighting awaits the Duke’s rules.':'The result is kept in the history but does not count toward the Cup.'});
+      showVerdict({state:record.disputed?'refer':r.pending?'pending':'accepted',status:r.credit,say:record.disputed?'“Two stories, one game. We’ll need to settle this.”':'“A good account from '+reporter.name+'. Into the ledger it goes, subject to the rules.”',rule:classification==='practice'?'Practice result: deliberately excluded from match history.':record.guests.length?'Guest signing pending. No Cup credit until everyone signs and the Duke has ruled as needed.':r.pending?'The result remains recorded, awaiting the Duke’s ruling.':r.eligible?'All winning members receive one win for the event, not a win per opponent. Other members are recorded in finishing order. Final Cup weighting awaits the Duke’s rules.':'The result is kept in the history but does not count toward the Cup.'});
       const box=make('div',undefined,'sd-confirm-box');const summary=make('div',undefined,'sd-report-summary');summary.append(make('strong',title),make('p',record.details));box.append(summary);
       if(record.disputed){verdict.append(box);return}
       if(record.guests.length){box.append(make('p','Invitation simulation: '+record.guests.join(', ')+'. No email is sent or retained.'));const b=make('button','Simulate guest signing the Book');b.type='button';b.onclick=()=>{for(const guest of record.guests)roster.add(guest);record.guests=[];for(const input of $('#sd-players').querySelectorAll('input[type=email]'))input.value='';review()};box.append(b)}
@@ -196,10 +202,10 @@ function seamusDemoPage(options={}) {
     const refer=(say,rule)=>({state:'refer',status:'Referred to the Duke',say,rule});
     if(active==='newgame'||((active==='darts'||active==='tabletop')&&!checked('sd-ratified'))) return refer('“Play away, by all means. But the rules book cannot be rewritten between turns.”','A competitive game must be nominated and ratified before a result can count.');
     if(active==='darts'||active==='tabletop') {
-      if(!checked('sd-confirmed')) return hold('“An honest account, I’m sure. We’ll wait for the other player before I ink it into the book.”','Independent confirmation is needed before this sample result enters the practice ledger.');
+      
       if(active==='darts') {
         const winner=$('#sd-winner').value,loser=winner==='Nora'?'Finn':'Nora';
-        return accept('“So the two of you agree. Grand. Into the book with it.”','One competitive result counts toward each player’s record. Under the draft framework, qualifying participation earns at least one Cup point, even when losing; the final Cup calculation is still pending.',winner+' defeated '+loser,winner+' 1 win · '+loser+' 1 loss');
+        return accept('“One result for both of you. Grand. Into the book with it.”','One competitive result counts toward each player’s record. Under the draft framework, qualifying participation earns at least one Cup point, even when losing; the final Cup calculation is still pending.',winner+' defeated '+loser,winner+' 1 win · '+loser+' 1 loss');
       }
       return accept('“First, second, third. A proper result, not a family argument.”','Illustrative three-player performance: first 100%, second 50%, third 0%. Participation is tracked as well.','Nora first · Casey second · Finn third','100% · 50% · 0%');
     }
@@ -238,6 +244,22 @@ function seamusDemoPage(options={}) {
     const factor=members.length>1?2:1,points=(fitness?Math.floor(minutes/20):minutes/60)*factor,display=Number(points.toFixed(2));
     showVerdict({state:'accepted',status:'Participation recorded · practice',say:members.length>1?'“Good company makes the outing twice as fine.”':'“That’s honest time well spent!”',rule:'No competitive result or win rate. '+display+' participation '+(display===1?'credit':'credits')+' for each member'+(factor===2?' (double for shared time)':'')+'. The same minutes cannot count twice.',key:'activity:'+String(++sequence),record:{title:category+' · '+name+' · '+date,details:members.join(' & ')+' · '+time+' · '+minutes+' min'+(value('sd-activity-notes').trim()?' · '+value('sd-activity-notes').trim():''),credit:display+' credits each',activity:{category,members,start,end,points}}});
   }
+  function initSocialFields(){
+    const f=$('#sd-fields');
+    f.innerHTML='<p>Attend: 1 point · Organize: +1 · Host: +1. At least two signed members must attend. One report for the entire completed event.</p><label for="sd-social-name">Gathering</label><input id="sd-social-name" required maxlength="80" placeholder="e.g. Christmas games night"><label for="sd-social-date">Date</label><input id="sd-social-date" type="date" required><label for="sd-social-time">Start time</label><input id="sd-social-time" type="time" required><fieldset class="sd-finish-order"><legend>Attendees and contributions</legend><div id="sd-social-guests"></div></fieldset><label for="sd-social-reporter">Who is reporting?</label><select id="sd-social-reporter" required></select><label class="sd-check"><input id="sd-social-eligible" type="checkbox" required> Completed gathering, not an ordinary household routine</label>';
+    const parts=todayParts(0);$('#sd-social-date').value=parts.date;$('#sd-social-date').max=parts.date;$('#sd-social-time').value=parts.time;
+    const reporter=$('#sd-social-reporter');memberSelect(reporter);
+    for(const name of roster){const row=make('div',undefined,'sd-record');row.dataset.name=name;row.append(make('strong',name));for(const role of ['Attend','Organize','Host']){const lab=make('label',undefined,'sd-check');const check=make('input');check.type='checkbox';check.value=role;lab.append(check,document.createTextNode(' '+role));row.append(lab);check.onchange=()=>{if(role!=='Attend'&&check.checked)row.querySelector('input[value=Attend]').checked=true;if(role==='Attend'&&!check.checked)for(const other of row.querySelectorAll('input'))other.checked=false;}}$('#sd-social-guests').append(row);}
+  }
+  function submitSocial(){
+    const title=$('#sd-social-name').value.trim(),date=$('#sd-social-date').value,time=$('#sd-social-time').value,reporter=$('#sd-social-reporter').value;
+    const attendees=Array.from($('#sd-social-guests').children).filter(row=>row.querySelector('input[value=Attend]').checked);
+    if(attendees.length<2||!attendees.some(r=>r.dataset.name===reporter)||new Date(date+'T'+time)>new Date())return showVerdict({state:'refer',status:'Check gathering details',say:'“A gathering needs company.”',rule:'At least two signed members must have attended, and the reporter must be one of them. The event must have taken place.'});
+    const key='social:'+JSON.stringify([date,time,title.toLowerCase(),attendees.map(r=>r.dataset.name).sort()]);
+    if(records.has(key))return showVerdict({state:'refer',status:'Already recorded',say:'“One gathering, one entry.”',rule:'This gathering has already been entered. No one else needs to report it.'});
+    const social=Object.fromEntries(attendees.map(row=>[row.dataset.name,row.querySelectorAll('input:checked').length]));
+    showVerdict({state:'accepted',status:'Gathering recorded · practice',say:'“Good company is the best prize.”',rule:'One report gives each attendee their appropriate fellowship points. Named members may review the record; no confirmation required.',key,record:{title:'The Good Craic · '+title+' · '+date,details:Object.entries(social).map(([n,p])=>n+' '+p+' point(s)').join(' · ')+' · Reported by '+reporter,credit:'Fellowship participation',social}});
+  }
   function initFishingFields(){
     const fields=$('#sd-fields');fields.innerHTML='<p class="sd-small">Competitive fishing is a game, not a separate activity tab. Bass only: the five longest verified bass count toward the fishing total. Other species do not qualify, regardless of size. Log time fishing in Adventure / Outdoors separately if you wish; do not also claim that same time as Fitness.</p><label for="sd-fish-member">Member who caught the fish</label><select id="sd-fish-member" required></select><label for="sd-fish-date">Date caught</label><input id="sd-fish-date" type="date" required><label for="sd-species">Bass species</label><select id="sd-species" required><option value="">Choose a bass species</option><option>Largemouth bass</option><option>Smallmouth bass</option><option>Spotted bass</option><option>Other bass · refer to the Duke</option><option>Non-bass species · not eligible</option></select><label for="sd-length">Bass length (inches)</label><input id="sd-length" type="number" min="1" max="40" step="0.25" value="16" required><label class="sd-check"><input id="sd-photo" type="checkbox"> A photograph confirms length on a measuring board (simulated)</label><button type="button" id="sd-back-game">Choose another game</button>';
     memberSelect($('#sd-fish-member'));$('#sd-fish-date').value=todayParts(0).date;$('#sd-fish-date').max=todayParts(0).date;$('#sd-back-game').onclick=()=>showScenario('submit');
@@ -259,7 +281,7 @@ function seamusDemoPage(options={}) {
   }
   $('#sd-form').addEventListener('submit',ev=>{
     ev.preventDefault();
-    if(active==='submit')submitPractice();else if(active==='fitness'||active==='outdoors')submitActivity();else if(active==='fishing')submitFishing();else showVerdict(rule());
+    if(active==='submit')submitPractice();else if(active==='fitness'||active==='outdoors')submitActivity();else if(active==='fishing')submitFishing();else if(active==='social')submitSocial();else showVerdict(rule());
   });
   $('#sd-reset').addEventListener('click',()=>{records.clear();renderLedger();showScenario(active)});
   showScenario(active);renderLedger();

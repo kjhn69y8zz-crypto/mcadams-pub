@@ -1,5 +1,5 @@
 import { auth, isOwner, login, logout, observeAuth } from './firebase-menu.js?v=2';
-import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, GoogleAuthProvider, signInWithPopup } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 const db = getFirestore(auth.app);
 const $ = id => document.getElementById(id);
@@ -75,7 +75,7 @@ async function session(user){
       stopMember=onSnapshot(member,s=>{
         if(n!==generation)return;
         const d=s.data();
-        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.')}
+        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{})}
         else{show();status('This membership is not currently active. Contact the Publican.')}
       },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
     }
@@ -97,6 +97,8 @@ async function drawOffice(){
   if(!isOwner(auth.currentUser))throw Error('Owner required');
   const [s,invitations,members]=await Promise.all([getDoc(settings),getDocs(collection(db,'invitations')),getDocs(collection(db,'members'))]);
   bookOpen=s.data()?.bookOpen===true;
+  // Maintain a names-only projection for active signed members, without exposing membership emails.
+  try{const active=new Map(members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>[m.id,m.data().name]));active.set(auth.currentUser.uid,'Ignatius McAdams IV');const directory=await getDocs(collection(db,'ledgerRoster'));let batch=writeBatch(db),n=0;async function flush(){if(n){await batch.commit();batch=writeBatch(db);n=0}}for(const [uid,name] of active){if(directory.docs.find(x=>x.id===uid)?.data().name===name)continue;batch.set(ref('ledgerRoster',uid),{name});if(++n>=400)await flush()}for(const snap of directory.docs)if(!active.has(snap.id)){batch.delete(snap.ref);if(++n>=400)await flush()}await flush()}catch{}
   officeRoster=members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>m.data().name).sort((a,b)=>a.localeCompare(b));
   $('bookStatus').textContent=bookOpen?'The Book is open to invited guests.':'The Book is closed to new members.';
   $('bookToggle').textContent=bookOpen?'Close the Book':'Open the Book';
