@@ -196,3 +196,16 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .book-membership h3{margin:0 0 9px}
 @media(max-width:650px){.founding-open-book{grid-template-columns:1fr;border-width:6px;gap:3px}.founding-open-book::after{display:none}.founding-open-book .book-signature-leaf{order:0;border-radius:7px}.founding-open-book .book-blessing{border-radius:7px}.founder-signature{font-size:31px}.book-spread-toolbar{justify-content:center}.book-cover-action{font-size:16px}.founding-signatures li{min-height:76px}.book-page-frame{padding:16px}}
 @media(prefers-reduced-motion:reduce){.founding-open-book .book-signature-leaf{animation:none}}
+
+/* Private, paginated living register and honors. */
+.living-book-toolbar{align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.book-page-controls{display:flex;align-items:center;gap:8px;color:#5c432c;font:600 13px system-ui}
+.book-page-controls button{border:1px solid #b3965a;border-radius:5px;padding:8px 12px;background:#f1e3c6;color:#4c3521;font:600 14px system-ui;cursor:pointer}
+.book-page-controls button:disabled{opacity:.45;cursor:default}
+.book-page-controls button:focus-visible{outline:3px solid #9e742a;outline-offset:2px}
+.book-access-note{text-align:center;color:#70583a;font:13px/1.45 system-ui;margin:0 0 12px}
+.book-sign-in-link{font-weight:700;color:#735235}.living-register-spread .book-page-frame{min-height:530px;display:flex;flex-direction:column}
+.living-register-spread .book-page-frame .book-page-index{margin:auto 0 0;padding-top:18px;font:italic 15px Georgia;color:#92754b}
+.living-signatures .founder-signature{font-size:clamp(25px,2.7vw,34px)}.living-signatures .founder-rank{font-size:13px}.register-empty{color:#92754b;font-style:italic;margin:auto 0;padding:35px 5px}
+.book-honor-editor form{display:grid;gap:12px}.book-honor-editor label{display:grid;gap:5px;font:600 14px system-ui}.book-honor-editor input{width:100%;font:16px system-ui;border:1px solid #b3965a;padding:10px;border-radius:5px;background:#fffaf0}.book-honor-editor button{justify-self:start;cursor:pointer}.book-honor-status{font:14px system-ui;margin:0}
+@media(max-width:650px){.living-book-toolbar{justify-content:center}.book-page-controls{width:100%;justify-content:center}.living-register-spread .book-page-frame{min-height:340px}}

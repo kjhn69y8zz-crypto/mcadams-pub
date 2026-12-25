@@ -187,6 +187,32 @@ service cloud.firestore {
                 && request.resource.data.name == get(memberPath(uid)).data.name))));
       allow delete: if owner();
     }
+
+    // The living Book is a separate, minimal projection of signed memberships.
+    // It never contains email addresses, invitation tokens, or account status.
+    match /bookRegister/{uid} {
+      allow read: if clubSubmitter();
+      allow create, update: if (owner() || (activeMember() && uid == request.auth.uid))
+        && request.resource.data.keys().hasOnly(['name','joinedAt'])
+        && request.resource.data.keys().hasAll(['name','joinedAt'])
+        && bounded(request.resource.data.name, 2, 80)
+        && request.resource.data.joinedAt is timestamp
+        && get(memberPath(uid)).data.accepted == true
+        && request.resource.data.name == get(memberPath(uid)).data.name
+        && request.resource.data.joinedAt == get(memberPath(uid)).data.joinedAt;
+    }
+    // An honor is a ceremonial entry, not a modification of the competitive ledger.
+    match /bookHonors/{id} {
+      allow read: if clubSubmitter();
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['season','award','recipient','recordedAt'])
+        && request.resource.data.keys().hasAll(['season','award','recipient','recordedAt'])
+        && request.resource.data.season is int
+        && request.resource.data.season >= 2027 && request.resource.data.season <= 2200
+        && bounded(request.resource.data.award, 2, 100)
+        && bounded(request.resource.data.recipient, 2, 160)
+        && request.resource.data.recordedAt == request.time;
+    }
     // Only each signed member (and the Duke for his own preference) can read or change their opt-in.
     match /ledgerPreferences/{uid} {
       allow read: if clubSubmitter() && uid == request.auth.uid;

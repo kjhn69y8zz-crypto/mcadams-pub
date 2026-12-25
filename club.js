@@ -75,7 +75,7 @@ async function session(user){
       stopMember=onSnapshot(member,s=>{
         if(n!==generation)return;
         const d=s.data();
-        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{})}
+        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{});if(d.joinedAt)setDoc(ref('bookRegister',user.uid),{name:d.name,joinedAt:d.joinedAt}).catch(()=>{})}
         else{show();status('This membership is not currently active. Contact the Publican.')}
       },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
     }
