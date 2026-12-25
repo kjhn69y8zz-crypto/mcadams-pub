@@ -37,8 +37,15 @@ content.innerHTML=section('Beer / Cold Drinks','')+(rows.length?'<div class="lis
 function route(){let page=location.hash.slice(1)||'home';if(!['home','whiskey','wine','cellar','beer','games','story','blarney','seamus-demo','sign-book','guide-whiskey','guide-wine','guide-buildout','buildout'].includes(page))page='home';document.body.classList.toggle('home-route',page==='home');document.querySelectorAll('.tabs a').forEach(a=>{const id=a.getAttribute('href').slice(1);a.hidden=id==='games'&&!D.games?.length});hero.hidden=page!=='home';hero.style.display=page==='home'?'':'none';document.querySelectorAll('.tabs a').forEach(a=>(a.getAttribute('href')==='#'+page||(page==='cellar'&&a.getAttribute('href')==='#wine')||(page==='guide-wine'&&a.getAttribute('href')==='#wine')||(page==='guide-whiskey'&&a.getAttribute('href')==='#whiskey'))?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));if(page==='home')home();else if(page==='whiskey')whiskey();else if(page==='wine')wine();else if(page==='cellar')window.renderVirtualCellar(content);else if(page==='beer')coldDrinks();else if(page==='story')pubStory();else if(page==='blarney')blarneyPage();else if(page==='seamus-demo')seamusDemoPage();else if(page==='sign-book')signBookPage();else if(page==='buildout')buildoutPage();else if(page==='guide-whiskey'||page==='guide-wine'||page==='guide-buildout')readGuide(page.slice(6));else if(D[page])content.innerHTML=section(page==='beer'?'Beer Menu':'Games & Pastimes','')+'<div class="list">'+D[page].filter(w=>page==='games'||Number(w.quantity)>0).map(w=>'<details><summary><div><strong>'+e(w.name)+'</strong><span class="sub">'+e(w.style||'')+(page==='beer'?' · '+e(w.quantity)+' available':'')+'</span></div></summary><div class="content">'+e(w.note||'')+'</div></details>').join('')+'</div>';else content.innerHTML=section(page==='beer'?'Beer Menu':'Games & Pastimes','Coming soon')+'<div class="empty">The '+(page==='beer'?'beer list':'games list and rules')+' will appear here when the menu is ready.</div>';window.scrollTo(0,0)}
 window.addEventListener('hashchange',route);route();
 let deferred;window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();deferred=ev});
-document.querySelector('#install').onclick=async()=>{if(deferred){await deferred.prompt();deferred=null}else document.querySelector('#installHelp').showModal()};
-document.querySelector('#closeHelp').onclick=()=>document.querySelector('#installHelp').close();
+const installHelp=document.querySelector('#installHelp');
+const installControls=[document.querySelector('#install'),document.querySelector('#install-promo')];
+function hideInstalledControls(){for(const el of installControls)if(el)el.hidden=true;}
+if(navigator.standalone===true||window.matchMedia('(display-mode: standalone)').matches)hideInstalledControls();
+window.addEventListener('appinstalled',hideInstalledControls);
+async function openInstall(){if(deferred){const prompt=deferred;deferred=null;try{await prompt.prompt();return}catch{}}if(installHelp&&!installHelp.open)installHelp.showModal();}
+document.querySelector('#install').onclick=openInstall;
+document.querySelector('#installPromo').onclick=openInstall;
+document.querySelector('#closeHelp').onclick=()=>installHelp.close();
 if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 // McAdams Games Room — seed menu and photo cards.

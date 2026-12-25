@@ -221,3 +221,24 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .proclamation-link{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:#dfb45d;color:#082331;border:1px solid #f0cf91;border-radius:5px;padding:13px 18px;min-height:48px;text-decoration:none;font:700 16px/1.3 Georgia,serif}
 .proclamation-link:hover{background:#efca83}
 @media(max-width:620px){.home-route .opening-proclamation{display:block;text-align:center;gap:0;margin:12px 12px 18px;padding:22px 20px}.opening-proclamation .proclamation-date{font-size:10px;letter-spacing:.07em}.proclamation-link{margin-top:17px;width:100%;max-width:280px}}
+
+.install{background:var(--gold);color:var(--navy);border-color:#f3d18b;font-size:14px;font-weight:750;padding:10px 15px;white-space:nowrap}
+.install:hover,.install-promo button:hover{background:#f0ca83}
+.install-promo{display:none}
+.home-route .install-promo{display:flex;align-items:center;gap:14px;margin:0 16px 18px;padding:15px 18px;border-radius:7px;background:#193943;border:1px solid #ad9256;color:var(--cream)}
+.home-route .install-promo[hidden],.install[hidden]{display:none!important}
+.install-promo img{width:54px;height:54px;flex-shrink:0;border-radius:12px}
+.install-promo-copy{flex:1;min-width:0}
+.install-promo h2{font-size:clamp(18px,3.7vw,22px);margin:0 0 4px;color:#f9edd3}
+.install-promo p{font-size:14px;line-height:1.4;margin:0;color:#e8dbc2}
+.install-promo button{background:var(--gold);color:var(--navy);font-size:14px;min-height:44px;white-space:nowrap}
+#installHelp{max-width:min(540px,92vw);max-height:88svh;overflow:auto;padding:22px 24px}
+.install-help-heading{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.install-help-heading img{width:60px;height:60px;border-radius:12px;flex-shrink:0}
+.install-help-heading h2{font-size:26px;margin:0 0 4px}
+.install-help-heading p{margin:0;color:var(--muted);font-size:15px}
+#installHelp h3{font-size:20px;margin:18px 0 5px}
+#installHelp ol{margin:6px 0 12px;padding-left:24px}
+#installHelp li{margin:4px 0}
+#installHelp #closeHelp{width:100%;min-height:44px;margin-top:6px}
+@media(max-width:620px){.home-route .install-promo{display:grid;grid-template-columns:46px minmax(0,1fr);margin:0 12px 18px;padding:14px;gap:10px}.install-promo img{width:46px;height:46px}.install-promo button{grid-column:1/-1;width:100%;margin:0}.install{font-size:12px;padding:9px 10px}}
