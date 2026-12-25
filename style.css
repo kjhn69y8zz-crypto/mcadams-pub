@@ -150,3 +150,16 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .sd-team-winner{border-color:#849766;background:#e7eddb}
 .sd-team label{font-size:13px}
 #sd-players.sd-doubles{gap:12px}
+
+/* House charter and comprehensive ledger */
+.blarney-charter{border:1px solid #bfa275;border-radius:8px;padding:20px;margin:24px 0;background:#f6eedb;color:#352c20}
+.blarney-roster{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:9px 14px}
+.blarney-roster dt{font-weight:700}.blarney-roster dd{margin:0}
+.blarney-charter h4{font-family:Georgia;margin:20px 0 8px}
+.blarney-charter .content{padding:12px 0}
+.sd-entrant,.sd-team-members,.sd-guest,#sd-series:not([hidden]),#sd-custom-variant:not([hidden]){display:grid;gap:6px;min-width:0}
+.sd-entrant{padding:7px 0}.sd-entrant input,.sd-entrant select,.sd-team select,#sd-fields #sd-kind,#sd-fields #sd-class{width:100%;max-width:none;min-width:0}
+.sd-guest{border-left:2px solid #b99560;padding-left:9px}.sd-team-members{gap:5px}.sd-team{align-content:start}
+#sd-stats{font:14px/1.5 system-ui;overflow-wrap:anywhere}
+#privatePractice .sd-page{margin:18px 0;padding:0}
+@media(max-width:520px){.blarney-roster{grid-template-columns:1fr;gap:3px}.blarney-roster dd{margin-bottom:10px}}

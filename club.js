@@ -11,7 +11,7 @@ const office = params.get('office') === '1';
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
 const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel','ownerLogin'];
-let generation=0, stopMember, bookOpen=false;
+let generation=0, stopMember, bookOpen=false, officeRoster=[], latestInvitation=null;
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
 function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
@@ -64,9 +64,9 @@ setBusy($('joinForm'),async()=>{
 });
 async function session(user){
   const n=++generation;
-  stopMember?.(); stopMember=null;show();$('signout').hidden=!user;
+  stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;
   if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':'An invitation is required to join.');return}
-  if(isOwner(user)){show('ownerPanel');status('Welcome, Publican.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
+  if(isOwner(user)){show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
   try{
     const member=ref('members',user.uid);
@@ -97,6 +97,7 @@ async function drawOffice(){
   if(!isOwner(auth.currentUser))throw Error('Owner required');
   const [s,invitations,members]=await Promise.all([getDoc(settings),getDocs(collection(db,'invitations')),getDocs(collection(db,'members'))]);
   bookOpen=s.data()?.bookOpen===true;
+  officeRoster=members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>m.data().name).sort((a,b)=>a.localeCompare(b));
   $('bookStatus').textContent=bookOpen?'The Book is open to invited guests.':'The Book is closed to new members.';
   $('bookToggle').textContent=bookOpen?'Close the Book':'Open the Book';
   $('invites').replaceChildren();$('members').replaceChildren();
@@ -113,8 +114,10 @@ setBusy($('inviteForm'),async()=>{
   const email=cleanEmail($('inviteEmail').value),bytes=crypto.getRandomValues(new Uint8Array(24));
   const id=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
   await setDoc(ref('invitations',id),{email,state:'open',createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+14*86400000)});
-  $('inviteLink').value=linkFor(id);$('newLink').hidden=false;status('Personal invitation created. Send it only to the intended recipient.');await drawOffice();
+  latestInvitation={id,email};$('inviteLink').value=linkFor(id);$('newLink').hidden=false;status('Personal invitation created. Send it only to the intended recipient.');await drawOffice();
 });
+$('ownerPractice').onclick=()=>{if(!isOwner(auth.currentUser))return;const target=$('privatePractice');target.hidden=false;window.seamusDemoPage({container:target,roster:officeRoster});};
+$('emailInvite').onclick=async()=>{if(!isOwner(auth.currentUser)||!latestInvitation||!bookOpen)return;const {id,email}=latestInvitation;const b=$('emailInvite');if(!confirm('Send the personal Book signing link to '+email+'? Confirm the recipient has agreed to receive it.'))return;b.disabled=true;try{const snap=await getDoc(ref('invitations',id));const d=snap.data();if(d?.state!=='open'||d.email!==email||d.expiresAt.toMillis()<=Date.now())throw Error('Invitation unavailable');await sendSignInLinkToEmail(auth,email,{url:linkFor(id),handleCodeInApp:true});status('Personal signing link sent.');}catch{status('The link could not be sent. Copy the invitation link and send it personally instead.');}finally{b.disabled=false}};
 $('copyInvite').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteLink').value);status('Invitation copied.')}catch{$('inviteLink').select();status('Select and copy the invitation link.')}};
 if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
