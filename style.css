@@ -119,3 +119,26 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .sd-preview-link span{display:block;font:400 14px/1.5 system-ui;margin-top:5px}
 .sd-preview-link:focus-visible,.sd-preview-link:hover{outline:2px solid #987333;outline-offset:2px}
 @media(max-width:540px){.sd-intro{grid-template-columns:90px minmax(0,1fr);gap:12px}.sd-portrait{max-height:150px}.sd-intro h2{font-size:26px}.sd-intro-quote{font-size:17px}.sd-choices{grid-template-columns:repeat(2,minmax(0,1fr))}.sd-record{grid-template-columns:1fr}.sd-record b{grid-column:1;grid-row:auto;text-align:left;max-width:none}.sd-page .sd-intro .feature-kicker{font-size:10px}}
+
+/* Editable practice game report */
+.sd-game-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sd-game-layout>div,.sd-player-field{display:grid;gap:5px;min-width:0}
+#sd-fields .sd-game-layout input,#sd-fields .sd-game-layout select,#sd-fields .sd-player-field input{max-width:none;width:100%;min-width:0}
+#sd-custom-game:not([hidden]){display:grid;gap:5px}
+#sd-fields textarea,.sd-confirm-box select{min-width:0;width:100%;background:#fffdf6;border:1px solid #aa9167;border-radius:5px;padding:10px;font:16px/1.5 system-ui;color:#3b2d1b}
+#sd-fields textarea{resize:vertical;min-height:66px}
+.sd-finish-order{margin:4px 0;padding:12px;min-width:0;border:1px solid #cbb98f;border-radius:5px}
+.sd-finish-order legend{padding:0 6px;font-weight:bold}
+.sd-finish-order .sd-small{margin:0 0 10px}
+#sd-players{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.sd-choices button[data-scenario=submit]{grid-column:1/-1;border-color:#214c3b;color:#214c3b;font-weight:700;min-height:46px}
+.sd-choices button[data-scenario=submit][aria-pressed=true]{color:#fff3d4;background:#214c3b}
+.sd-confirm-box{margin-top:14px;border-top:1px solid #c5a775;padding-top:12px;display:grid;gap:10px}
+.sd-confirm-box label{font:600 14px system-ui}
+.sd-report-summary{font:14px/1.45 system-ui;padding:12px;background:#fff9eb;border-radius:4px;border:1px solid #cbb98f;overflow-wrap:anywhere}
+.sd-report-summary p{margin:6px 0 0}
+.sd-confirm-actions{display:flex;flex-wrap:wrap;gap:8px}
+.sd-confirm-actions button{flex:1 1 160px;min-height:44px;background:#214c3b;color:#fff4d9;border-color:#96733e}
+.sd-confirm-actions .sd-secondary{background:#fff9eb;color:#743d29;border-color:#c49a83}
+.sd-record{overflow-wrap:anywhere}
+@media(max-width:480px){.sd-game-layout,#sd-players{grid-template-columns:1fr}}

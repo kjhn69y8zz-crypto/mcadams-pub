@@ -1,6 +1,11 @@
 /* Guest-only, in-memory demonstration. No authentication, storage, AI calls or official score writes. */
 function seamusDemoPage() {
   const scenarios = {
+    submit: {
+      label: 'Submit a game', title: 'Report your own game',
+      fields: '',
+      prompt: '“Let’s have your own result, then. Tell me the game, who played, and the order in which they finished.”'
+    },
     darts: {
       label: 'Pub game', title: 'A game of darts',
       fields: '<label for="sd-winner">Who won the game?</label><select id="sd-winner"><option value="Nora">Nora beat Finn</option><option value="Finn">Finn beat Nora</option></select><label class="sd-check"><input id="sd-ratified" type="checkbox" checked> The game is ratified for the season</label><label class="sd-check"><input id="sd-confirmed" type="checkbox"> The other player confirms the result</label>',
@@ -33,15 +38,15 @@ function seamusDemoPage() {
     }
   };
   const records = new Map();
-  let active = 'darts';
+  let active = 'submit';
   content.innerHTML =
     '<article class="pub-article sd-page"><a class="back-link" href="#blarney">← The Blarney Games</a>' +
     '<div class="sd-intro"><img class="sd-portrait" src="seamus-vintage.png" alt="Old-time photographic portrait of Séamus O’Rules with his ledger" onerror="this.hidden=true">'+
-    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Try a claim, answer the Keeper’s questions, and see how a result could be accepted, held for confirmation, or referred to the Council.</p><p class="sd-small">Illustrative draft rules. Fictional players. This scripted demo is not the official scoring system or a live AI chat, and nothing is saved or submitted.</p></div></div>'+
-    '<section class="sd-panel" aria-labelledby="sd-select-title"><h3 id="sd-select-title">Choose a claim</h3><div class="sd-choices" role="group" aria-label="Sample claims"></div>'+
+    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Submit a practice game of your own, or try an example. Séamus will review the claim and show how another player could confirm the result.</p><p class="sd-small">Practice only: use nicknames or fictional names. This scripted demo uses draft rules; nothing is sent, saved permanently or added to official records.</p></div></div>'+
+    '<section class="sd-panel" aria-labelledby="sd-select-title"><h3 id="sd-select-title">Choose a claim</h3><div class="sd-choices" role="group" aria-label="Practice submissions and sample claims"></div>'+
     '<div class="sd-claim"><h4 id="sd-claim-title"></h4><p class="sd-keeper" id="sd-prompt"></p><form id="sd-form"><div id="sd-fields"></div><button class="sd-primary" type="submit">Ask Séamus to rule</button></form></div>'+
     '<div id="sd-verdict" class="sd-verdict" role="status" aria-live="polite"><p>Choose your details, then ask Séamus to rule.</p></div></section>'+
-    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">An accepted example appears here. A new accepted claim of the same type replaces the previous example. Category credits are shown separately; Cup standings await the Council’s ratification.</p><div id="sd-records"></div></section>'+
+    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">Confirmed practice games and accepted examples appear here for this session only. Repeat submissions of the same result update the existing entry. Official Cup standings await ratification.</p><div id="sd-records"></div></section>'+
     '<p class="sd-small">The Council has the final word. The official rules and scoring system are still being finalized.</p><p><a class="pill" href="#blarney">Return to the Blarney Games</a></p></article>';
   const $ = s => content.querySelector(s);
   const picks = $('.sd-choices');
@@ -53,8 +58,10 @@ function seamusDemoPage() {
     $('#sd-claim-title').textContent = s.title;
     $('#sd-prompt').textContent = s.prompt;
     $('#sd-fields').innerHTML = s.fields;
+    $('#sd-form .sd-primary').textContent = key==='submit'?'Submit game to Séamus':'Ask Séamus to rule';
+    if (key==='submit') initPracticeFields();
     verdict.className = 'sd-verdict';
-    verdict.innerHTML = '<p>Choose your details, then ask Séamus to rule.</p>';
+    verdict.innerHTML = key==='submit'?'<p>Enter a completed game and submit it for review.</p>':'<p>Choose your details, then ask Séamus to rule.</p>';
   }
   for (const [key,s] of Object.entries(scenarios)) {
     const b = document.createElement('button');b.type='button';b.dataset.scenario=key;b.textContent=s.label;b.setAttribute('aria-pressed','false');
@@ -74,6 +81,88 @@ function seamusDemoPage() {
       row.append(title,details,credit);list.append(row);
     }
   }
+  function initPracticeFields() {
+    const fields=$('#sd-fields');
+    fields.innerHTML='<div class="sd-game-layout">'+
+      '<div><label for="sd-game">Game played</label><select id="sd-game" required><option value="">Choose a game</option><option>English darts</option><option>American darts</option><option>Irish rings</option><option>Bankshot shuffleboard</option><option>FC Barcade / video game</option><option>Klask</option><option>Chess</option><option>Trivial Pursuit</option><option>Mahjong</option><option>Cornhole</option><option>Pickleball</option><option>Bowling</option><option value="other">Other game</option></select></div>'+
+      '<div><label for="sd-date">Date played</label><input id="sd-date" type="date" required></div></div>'+
+      '<div id="sd-custom-game" hidden><label for="sd-custom-name">Name of the game</label><input id="sd-custom-name" type="text" maxlength="60" placeholder="Enter game name"></div>'+
+      '<label class="sd-check"><input type="checkbox" id="sd-own-ratified" checked> Treat this game as ratified for this practice run</label>'+
+      '<div class="sd-game-layout"><div><label for="sd-count">Number of players</label><select id="sd-count"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>'+
+      '<div><label for="sd-score">Final score (optional)</label><input id="sd-score" type="text" maxlength="65" placeholder="e.g. 3–2 or 501–420"></div></div>'+
+      '<fieldset class="sd-finish-order"><legend>Finishing order</legend><p class="sd-small">List all players in order, with the winner first. Use nicknames or fictional names. This practice form uses a clear finishing order; ties are not supported yet.</p><div id="sd-players"></div></fieldset>'+
+      '<label for="sd-reporter">Who is submitting the result?</label><select id="sd-reporter" required></select>'+
+      '<label for="sd-notes">Anything Séamus should know? (optional)</label><textarea id="sd-notes" maxlength="250" rows="2" placeholder="e.g. Played best of three; finished at the pub"></textarea>';
+    const today=new Date(),localDate=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+    $('#sd-date').max=localDate;$('#sd-date').value=localDate;
+    const count=$('#sd-count'),game=$('#sd-game'),reporter=$('#sd-reporter'),players=$('#sd-players');
+    const ranks=['1st — Winner','2nd','3rd','4th','5th','6th','7th','8th'];
+    const names=()=>[...players.querySelectorAll('input')].map(i=>i.value.trim());
+    function refreshReporter() {
+      const previous=reporter.value||'1';
+      reporter.replaceChildren();
+      names().forEach((name,i)=>{
+        const option=document.createElement('option');option.value=String(i);
+        option.textContent=(name||ranks[i])+(i===0&&name?' (winner)':'');reporter.append(option);
+      });
+      reporter.value=Number(previous)<Number(count.value)?previous:'1';
+    }
+    function refreshPlayers() {
+      const previous=names();players.replaceChildren();
+      for(let i=0;i<Number(count.value);i++){
+        const row=document.createElement('div');row.className='sd-player-field';
+        const label=document.createElement('label');label.htmlFor='sd-name-'+i;label.textContent=ranks[i];
+        const input=document.createElement('input');input.id='sd-name-'+i;input.type='text';input.required=true;input.maxLength=45;input.autocomplete='off';input.placeholder=i===0?'Winner’s nickname':'Player '+(i+1)+' nickname';input.value=previous[i]||'';
+        row.append(label,input);players.append(row);
+      }
+      refreshReporter();
+    }
+    refreshPlayers();count.addEventListener('change',refreshPlayers);
+    players.addEventListener('input',refreshReporter);
+    game.addEventListener('change',()=>{
+      const other=game.value==='other';
+      $('#sd-custom-game').hidden=!other;$('#sd-custom-name').required=other;
+      $('#sd-own-ratified').checked=!other;
+    });
+    fields.addEventListener('input',()=>{if(verdict.querySelector('.sd-confirm-box'))showVerdict({state:'pending',status:'Result edited',say:'“A change to the story, is there? Very well.”',rule:'Submit the revised game before another player confirms it.'});});
+  }
+  function submitPractice() {
+    const game=$('#sd-game').value==='other'?$('#sd-custom-name').value.trim():$('#sd-game').value;
+    const players=[...$('#sd-players').querySelectorAll('input')].map(i=>i.value.trim());
+    const reporter=Number($('#sd-reporter').value),date=$('#sd-date').value,score=$('#sd-score').value.trim(),notes=$('#sd-notes').value.trim();
+    if(!game||!date||players.some(n=>!n)||new Set(players.map(n=>n.toLowerCase())).size!==players.length){
+      showVerdict({state:'refer',status:'More details needed',say:'“Every player needs a distinct name, and I need a game and date.”',rule:'Enter the game, date and a distinct nickname for every finishing place.'});return;
+    }
+    if(!$('#sd-own-ratified').checked){
+      showVerdict({state:'refer',status:'Referred to the Council',say:'“Enjoy the game by all means, but the Council must approve it before I can record a result.”',rule:'The draft rules require competitive games to be nominated and ratified before counting.'});return;
+    }
+    if(reporter===0){
+      showVerdict({state:'pending',status:'Needs a non-winning reporter',say:'“I’m delighted for the winner, but let’s hear it from someone else first.”',rule:'For this draft practice workflow, a non-winning player reports the result, and another participant confirms it. Select a different reporter and resubmit.'});return;
+    }
+    showVerdict({state:'pending',status:'Submitted · awaiting confirmation',say:'“A good account from '+players[reporter]+'. Now, would someone else who played kindly confirm it?”',rule:'The result has been submitted only within this practice demo. No credits are recorded until another participant confirms.'});
+    const box=document.createElement('div');box.className='sd-confirm-box';
+    const summary=document.createElement('div');summary.className='sd-report-summary';
+    const title=document.createElement('strong');title.textContent=game+' · '+date;
+    const placement=document.createElement('p');placement.textContent=players.map((name,i)=>(i+1)+'. '+name).join(' · ');
+    summary.append(title,placement);
+    if(score){const p=document.createElement('p');p.textContent='Score: '+score;summary.append(p);}
+    if(notes){const p=document.createElement('p');p.textContent='Notes: '+notes;summary.append(p);}
+    const lab=document.createElement('label');lab.htmlFor='sd-confirm-player';lab.textContent='Simulate confirmation from another player';
+    const select=document.createElement('select');select.id='sd-confirm-player';
+    players.forEach((name,i)=>{if(i===reporter)return;const opt=document.createElement('option');opt.value=String(i);opt.textContent=name;select.append(opt);});
+    const actions=document.createElement('div');actions.className='sd-confirm-actions';
+    const confirm=document.createElement('button');confirm.type='button';confirm.textContent='Confirm result (practice)';
+    const dispute=document.createElement('button');dispute.type='button';dispute.textContent='Dispute result';dispute.className='sd-secondary';
+    actions.append(confirm,dispute);box.append(summary,lab,select,actions);verdict.append(box);
+    confirm.addEventListener('click',()=>{
+      const confirmer=players[Number(select.value)];
+      const percent=players.map((name,i)=>name+' '+Math.round(100*(players.length-1-i)/(players.length-1))+'%').join(' · ');
+      const key='practice:'+JSON.stringify([game.toLowerCase(),date,players.map(n=>n.toLowerCase()).sort(),score]);
+      showVerdict({state:'accepted',status:'Confirmed · entered in practice ledger',say:'“'+players[reporter]+' reported it and '+confirmer+' has confirmed it. Into the book it goes!”',rule:'Draft example: '+percent+'. Each qualifying participant can receive participation credit; official Cup calculations and ties await ratification. This ranking is only an illustration.',key,record:{title:game+' · '+date,details:players.map((name,i)=>(i+1)+'. '+name).join(' · ')+(score?' · Score: '+score:'')+' · Reported by '+players[reporter]+' · Confirmed by '+confirmer,credit:players[0]+' wins'}});
+    });
+    dispute.addEventListener('click',()=>showVerdict({state:'refer',status:'Disputed · no entry recorded',say:'“Well now! It seems we have two accounts of the same game. No ink until we agree.”',rule:'A disputed game is not automatically counted. In this preview, revise the result and submit again, or refer it to the Council.'}));
+  }
+
   function rule() {
     const checked=id=>Boolean($('#'+id)?.checked);
     const length=id=>Number($('#'+id)?.value);
@@ -105,15 +194,17 @@ function seamusDemoPage() {
     if(!checked('sd-photo'))return hold('“A grand tale, but without a photograph I cannot tell a fine bass from a tall story.”','A catch requires photo evidence of the length. In the real game, top-five verified bass lengths are counted.');
     return accept('“A measured bass and a photograph? Now there’s a tale I can put in the book.”','Only verified lengths count toward the top-five total; this demo records a single catch.',n+'-inch bass',n+' inches toward top five');
   }
-  $('#sd-form').addEventListener('submit',ev=>{
-    ev.preventDefault();
-    const result=rule();
+  function showVerdict(result) {
     verdict.className='sd-verdict sd-'+result.state;
     verdict.replaceChildren();
     for(const [tag,cls,value] of [['strong','sd-status',result.status],['p','sd-speech',result.say],['p','sd-explanation',result.rule]]) {
       const el=document.createElement(tag);el.className=cls;el.textContent=value;verdict.append(el);
     }
-    if(result.record){records.set(active,result.record);renderLedger();}
+    if(result.record){records.set(result.key||active,result.record);renderLedger();}
+  }
+  $('#sd-form').addEventListener('submit',ev=>{
+    ev.preventDefault();
+    if(active==='submit') submitPractice();else showVerdict(rule());
   });
   $('#sd-reset').addEventListener('click',()=>{records.clear();renderLedger();showScenario(active)});
   showScenario(active);renderLedger();
