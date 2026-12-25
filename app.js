@@ -81,7 +81,7 @@ function buildoutPage(){
   ['04_Wine_and_Entertainment_Wall.jpg',1900,633,'Wine cellar & entertainment wall','Recessed wine cellar, illuminated whiskey niche, cold-drinks refrigerator, darts and the television.'],
   ['05_Dartboard_Configurations.jpg',1800,1200,'Darts & Irish rings','Planned cabinet configurations for English darts, American darts and Irish rings.'],
   ['06_Back_Wall.jpg',1900,685,'Games room','FC Barcade, shuffleboard and space for friendly competition.'],
-  ['07_Gym.jpg',1448,1086,'The gym — home of the Long Game','Recumbent bike, adjustable bench, strength equipment and television.'],
+  ['07_Gym.jpg?v=2',1448,1086,'The gym — home of the Long Game','Recumbent bike, adjustable bench, strength equipment and television.'],
   ['08_Aerial_Overview.jpg',1900,814,'Aerial overview','The planned pub layout as a whole.']
  ];
  const figures=pictures.map(([file,w,h,title,caption],i)=>`<figure class="buildout-figure ${i<2?'buildout-portrait':''}"><a href="${file}" target="_blank" rel="noopener" aria-label="View ${e(title)} at full size"><img src="${file}" alt="${e(title)} — proposed design" width="${w}" height="${h}" loading="${i<2?'eager':'lazy'}" decoding="async"></a><figcaption><strong>${e(title)}</strong><span>${e(caption)}</span></figcaption></figure>`).join('');
