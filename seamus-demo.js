@@ -18,19 +18,19 @@ function seamusDemoPage(options={}) {
       prompt: '“There can be only one winner, but second place deserves its due.”'
     },
     fitness: {
-      label: 'Fitness', title: 'A workout',
-      fields: '<label for="sd-duration">Workout duration (minutes)</label><input id="sd-duration" type="number" min="1" max="120" step="1" value="20" required><label class="sd-check"><input id="sd-shared" type="checkbox"> Completed with another member</label>',
-      prompt: '“Twenty honest minutes counts for more than a splendid excuse. How long did you actually exercise?”'
+      label: 'Fitness', title: 'Log a fitness activity',
+      fields: '',
+      prompt: '“A bit of movement does the soul good. Twenty minutes of walking counts just as surely as a workout.”'
     },
     outdoors: {
-      label: 'Adventure', title: 'A hike in nature',
-      fields: '<label for="sd-duration">Time in nature (hours)</label><input id="sd-duration" type="number" min="0.5" max="12" step="0.5" value="2" required><label class="sd-check"><input id="sd-shared" type="checkbox"> Completed with another member</label>',
-      prompt: '“Fresh air, good company, and the truth about the distance. Tell me about your outing.”'
+      label: 'Adventure / Outdoors', title: 'Log time in nature',
+      fields: '',
+      prompt: '“Fresh air and good company. No need to race anyone; tell me how you spent your time outdoors.”'
     },
     fishing: {
-      label: 'Fishing', title: 'A bass fishing catch',
-      fields: '<label for="sd-length">Length of the bass (inches)</label><input id="sd-length" type="number" min="1" max="40" step="0.25" value="16" required><label class="sd-check"><input id="sd-photo" type="checkbox"> A photograph confirms its length on a measuring board (simulated)</label>',
-      prompt: '“The fish grows with every telling, does it? I’ll be needing a proper photograph and a measurement.”'
+      label: 'Fishing', title: 'Fishing · report a bass catch',
+      fields: '',
+      prompt: '“The fish grows with every telling, does it? A proper photograph and measurement, please.”'
     },
     newgame: {
       label: 'New game', title: 'An unratified game',
@@ -43,11 +43,11 @@ function seamusDemoPage(options={}) {
   content.innerHTML =
     '<article class="pub-article sd-page"><a class="back-link" href="#blarney">← The Blarney Games</a>' +
     '<div class="sd-intro"><img class="sd-portrait" src="seamus-vintage.png" alt="Old-time photographic portrait of Séamus O’Rules with his ledger" onerror="this.hidden=true">'+
-    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Submit a practice game of your own, or try an example. Séamus will review the claim and show how another player could confirm the result.</p><p class="sd-small">Practice only: the public roster contains fictional signatories. Use only fictional guest names and example emails. No email is sent, saved permanently or added to official records.</p></div></div>'+
+    '<div><p class="feature-kicker">GUEST PREVIEW · PRACTICE ONLY</p><h2>At Séamus’s table</h2><p class="sd-intro-quote">“Now then. Tell me what happened, and I’ll tell you what counts.”</p><p>Submit a practice game or log a fitness or outdoor activity. Séamus will review the claim and show how another player could confirm the result.</p><p class="sd-small">Practice only: the public roster contains fictional signatories. Use only fictional guest names and example emails. No email is sent, saved permanently or added to official records.</p></div></div>'+
     '<section class="sd-panel" aria-labelledby="sd-select-title"><h3 id="sd-select-title">Choose a claim</h3><div class="sd-choices" role="group" aria-label="Practice submissions and sample claims"></div>'+
     '<div class="sd-claim"><h4 id="sd-claim-title"></h4><p class="sd-keeper" id="sd-prompt"></p><form id="sd-form"><div id="sd-fields"></div><button class="sd-primary" type="submit">Ask Séamus to rule</button></form></div>'+
     '<div id="sd-verdict" class="sd-verdict" role="status" aria-live="polite"><p>Choose your details, then ask Séamus to rule.</p></div></section>'+
-    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">This is a session-only demonstration of the Blarney Ledger. Friendly, pending and simulated official games are visible; practice-only results are excluded. No official scores or emails are sent.</p><div id="sd-records"></div><h4>Player records</h4><p class="sd-small">Confirmed results, including friendly games. Example activities without named participants are excluded.</p><div id="sd-stats"></div></section>'+
+    '<section class="sd-panel sd-ledger" aria-labelledby="sd-ledger-title"><div class="sd-ledger-head"><h3 id="sd-ledger-title">The practice ledger</h3><button type="button" id="sd-reset">Clear practice ledger</button></div><p class="sd-small">This is a session-only demonstration of the Blarney Ledger. Friendly, pending and simulated official games are visible; practice-only results are excluded. No official scores or emails are sent.</p><div id="sd-records"></div><h4>Player records</h4><p class="sd-small">Confirmed games, fishing catch records and participation activity totals. No wins or losses for Fitness or Adventure.</p><div id="sd-stats"></div></section>'+
     '<p class="sd-small">The Duke of Blarney has the final ruling, after consulting the Esteemed Council of Blarney. Official weighting is still being finalized.</p><p><a class="pill" href="#blarney">Return to the Blarney Games</a></p></article>';
   const $ = s => content.querySelector(s);
   const picks = $('.sd-choices');
@@ -55,16 +55,19 @@ function seamusDemoPage(options={}) {
   function showScenario(key) {
     active = key;
     const s = scenarios[key];
-    [...picks.querySelectorAll('button')].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scenario===key)));
+    [...picks.querySelectorAll('button')].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scenario===(key==='fishing'?'submit':key))));
     $('#sd-claim-title').textContent = s.title;
     $('#sd-prompt').textContent = s.prompt;
     $('#sd-fields').innerHTML = s.fields;
-    $('#sd-form .sd-primary').textContent = key==='submit'?'Submit game to Séamus':'Ask Séamus to rule';
+    $('#sd-form .sd-primary').textContent = key==='submit'?'Submit game to Séamus':key==='fitness'||key==='outdoors'?'Log activity with Séamus':key==='fishing'?'Record catch with Séamus':'Ask Séamus to rule';
     if (key==='submit') initPracticeFields();
+    if(key==='fitness'||key==='outdoors')initActivityFields(key);
+    if(key==='fishing')initFishingFields();
     verdict.className = 'sd-verdict';
     verdict.innerHTML = key==='submit'?'<p>Enter a completed game and submit it for review.</p>':'<p>Choose your details, then ask Séamus to rule.</p>';
   }
   for (const [key,s] of Object.entries(scenarios)) {
+    if(key==='fishing')continue;
     const b = document.createElement('button');b.type='button';b.dataset.scenario=key;b.textContent=s.label;b.setAttribute('aria-pressed','false');
     b.addEventListener('click',()=>showScenario(key));picks.append(b);
   }
@@ -72,7 +75,7 @@ function seamusDemoPage(options={}) {
     const list = $('#sd-records');
     list.replaceChildren();const tally=new Map();
     for(const r of records.values())if(r.confirmed&&r.players)for(const p of r.players){if(!p.member)continue;const key=JSON.stringify([p.name,r.gameKey]);const t=tally.get(key)||{name:p.name,game:r.gameKey,played:0,wins:0};t.played++;if(p.group===0)t.wins++;tally.set(key,t)}
-    const stats=$('#sd-stats');stats.replaceChildren();for(const t of tally.values()){const p=document.createElement('p');p.textContent=t.name+' · '+t.game+' · '+t.played+' played · '+t.wins+' wins · '+Math.round(100*t.wins/t.played)+'% win rate';stats.append(p)}if(!tally.size)stats.textContent='No confirmed results yet.';
+    const stats=$('#sd-stats');stats.replaceChildren();for(const t of tally.values()){const p=document.createElement('p');p.textContent=t.name+' · '+t.game+' · '+t.played+' played · '+t.wins+' wins · '+Math.round(100*t.wins/t.played)+'% win rate';stats.append(p)}const activityTotals=new Map(),fishingTotals=new Map();for(const r of records.values()){if(r.activity)for(const name of r.activity.members){const k=JSON.stringify([name,r.activity.category]);activityTotals.set(k,(activityTotals.get(k)||0)+r.activity.points)}if(r.catch){const list=fishingTotals.get(r.catch.member)||[];list.push(r.catch.length);fishingTotals.set(r.catch.member,list)}}for(const [k,points] of activityTotals){const [name,category]=JSON.parse(k);stats.append(make('p',name+' · '+category+' · '+Number(points.toFixed(2))+' participation credits'))}for(const [name,lengths] of fishingTotals){const top=lengths.sort((a,b)=>b-a).slice(0,5);stats.append(make('p',name+' · Fishing · '+top.length+' verified catch(es) in top five · '+Number(top.reduce((a,b)=>a+b,0).toFixed(2))+' inches total'))}if(!tally.size&&!activityTotals.size&&!fishingTotals.size)stats.textContent='No confirmed results yet.';
     if (!records.size) {
       const p=document.createElement('p');p.className='sd-empty';p.textContent='Nothing in the practice ledger yet.';list.append(p);return;
     }
@@ -92,7 +95,7 @@ function seamusDemoPage(options={}) {
   const ordinal=n=>n===1?'1st':n===2?'2nd':n===3?'3rd':n+'th';
   function initPracticeFields() {
     const fields=$('#sd-fields');
-    fields.innerHTML='<div class="sd-game-layout"><div><label for="sd-game">Game played</label><select id="sd-game" required><option value="">Choose a game</option><option>English darts</option><option>American darts</option><option>Irish rings</option><option>Bankshot shuffleboard</option><option>FC Barcade / video game</option><option>Klask</option><option>Chess</option><option>Trivial Pursuit</option><option>Mahjong</option><option>Cornhole</option><option>Pickleball</option><option>Bowling</option><option>Fantasy football</option><option>Fantasy baseball</option><option>Golf</option><option value="other">Other game</option></select></div><div><label for="sd-kind">Competition duration</label><select id="sd-kind"><option value="single">Single game / match</option><option value="extended">Extended competition / league</option></select></div></div>'+
+    fields.innerHTML='<div class="sd-game-layout"><div><label for="sd-game">Game played</label><select id="sd-game" required><option value="">Choose a game</option><option>English darts</option><option>American darts</option><option>Irish rings</option><option>Bankshot shuffleboard</option><option>FC Barcade / video game</option><option>Klask</option><option>Chess</option><option>Trivial Pursuit</option><option>Mahjong</option><option>Cornhole</option><option>Pickleball</option><option>Bowling</option><option>Fantasy football</option><option>Fantasy baseball</option><option>Golf</option><option value="bass-catch">Fishing · bass catch</option><option>Fishing tournament</option><option value="other">Other game</option></select></div><div><label for="sd-kind">Competition duration</label><select id="sd-kind"><option value="single">Single game / match</option><option value="extended">Extended competition / league</option></select></div></div>'+
       '<div id="sd-custom-game" hidden><label for="sd-custom-name">Name of game</label><input id="sd-custom-name" maxlength="70"></div>'+
       '<div class="sd-game-layout"><div><label for="sd-variant">Game variant (optional)</label><select id="sd-variant"><option value="">Standard / unspecified</option><option value="other">Other variant</option></select></div><div><label for="sd-match">Match format (optional)</label><input id="sd-match" maxlength="80" placeholder="e.g. Best of 3, handicap, league standings"></div></div>'+
       '<div id="sd-custom-variant" hidden><label for="sd-variant-name">Variant name</label><input id="sd-variant-name" maxlength="70"></div>'+
@@ -140,7 +143,7 @@ function seamusDemoPage(options={}) {
     function updateFormat(){count.replaceChildren();const t=teams();for(let i=2;i<=(t?6:16);i++)addOption(count,String(i));count.value='2';$('#sd-count-label').textContent=t?'Number of teams':'Number of players';$('#sd-count-wrap').hidden=format.value==='doubles';renderPlayers()}
     count.onchange=renderPlayers;format.onchange=updateFormat;updateFormat();
     const variants={'English darts':['501','301','Cricket','Around the Clock','Shanghai'],'American darts':['Baseball','Other scoring'], 'Golf':['Stroke play','Match play','Scramble'],'Pickleball':['Singles','Doubles'], 'Fantasy football':['Head-to-head league','Points league','Playoffs']};
-    $('#sd-game').onchange=()=>{const game=$('#sd-game').value;$('#sd-custom-game').hidden=game!=='other';$('#sd-custom-name').required=game==='other';const select=$('#sd-variant');select.replaceChildren();addOption(select,'','Standard / unspecified');for(const n of variants[game]||[])addOption(select,n);addOption(select,'other','Other variant');$('#sd-custom-variant').hidden=true;$('#sd-variant-name').required=false;if(game==='other')$('#sd-ratification').value='pending';if(game.startsWith('Fantasy')){$('#sd-kind').value='extended';updateKind()}};
+    $('#sd-game').onchange=()=>{const game=$('#sd-game').value;if(game==='bass-catch'){showScenario('fishing');return;}$('#sd-custom-game').hidden=game!=='other';$('#sd-custom-name').required=game==='other';const select=$('#sd-variant');select.replaceChildren();addOption(select,'','Standard / unspecified');for(const n of variants[game]||[])addOption(select,n);addOption(select,'other','Other variant');$('#sd-custom-variant').hidden=true;$('#sd-variant-name').required=false;if(game==='other')$('#sd-ratification').value='pending';if(game.startsWith('Fantasy')){$('#sd-kind').value='extended';updateKind()}};
     $('#sd-variant').onchange=()=>{const other=$('#sd-variant').value==='other';$('#sd-custom-variant').hidden=!other;$('#sd-variant-name').required=other};
     function updateKind(){const extended=$('#sd-kind').value==='extended';$('#sd-series').hidden=!extended;$('#sd-series-name').required=extended;start.required=extended;$('#sd-date-label').textContent=extended?'End date / final standings date':'Date played';if(extended)$('#sd-ratification').value='pending'}
     $('#sd-kind').onchange=updateKind;$('#sd-class').onchange=()=>{if($('#sd-class').value==='pending')$('#sd-ratification').value='pending'};
@@ -196,21 +199,50 @@ function seamusDemoPage(options={}) {
       }
       return accept('“First, second, third. A proper result, not a family argument.”','Illustrative three-player performance: first 100%, second 50%, third 0%. Participation is tracked as well.','Nora first · Casey second · Finn third','100% · 50% · 0%');
     }
-    if(active==='fitness') {
-      const n=length('sd-duration');
-      if(!Number.isFinite(n)||n<20) return {state:'refer',status:'Not yet qualified',say:'“A good start, but the full twenty minutes is the mark we’re trying to reach.”',rule:'The draft fitness example awards credit for qualifying 20-minute sessions.'};
-      const factor=checked('sd-shared')?2:1,base=Math.floor(n/20),points=base*factor;
-      return accept('“That’s honest work. '+(factor===2?'Better still, you brought company.':'A fair effort indeed.')+'”','Example: 1 fitness credit per completed 20-minute block; double for a shared workout. Final scoring is subject to the Duke’s approval.',n+' minutes'+(factor===2?' · shared':''),points+' fitness '+(points===1?'credit':'credits'));
-    }
-    if(active==='outdoors') {
-      const n=length('sd-duration');
-      if(!Number.isFinite(n)||n<=0)return {state:'refer',status:'Needs more detail',say:'“How many hours, exactly?”',rule:'Report your time in nature.'};
-      const factor=checked('sd-shared')?2:1;
-      return accept('“A fine outing. '+(factor===2?'The company earns its extra credit.':'Nature is good company, too.')+'”','Example: time in nature counts toward adventure; shared time receives double credit.',n+' hours'+(factor===2?' · shared':''),n*factor+' adventure credits');
-    }
-    const n=length('sd-length');
-    if(!checked('sd-photo'))return hold('“A grand tale, but without a photograph I cannot tell a fine bass from a tall story.”','A catch requires photo evidence of the length. In the real game, top-five verified bass lengths are counted.');
-    return accept('“A measured bass and a photograph? Now there’s a tale I can put in the book.”','Only verified lengths count toward the top-five total; this demo records a single catch.',n+'-inch bass',n+' inches toward top five');
+    return refer('“Let’s try that again.”','Choose an available activity.');
+  }
+  function todayParts(minutesBefore=20){
+    const d=new Date(Date.now()-minutesBefore*60000);
+    return {date:d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),time:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+  }
+  function memberSelect(sel){addOption(sel,'','Choose signed member');for(const n of roster)addOption(sel,n);}
+  function initActivityFields(category){
+    const fitness=category==='fitness',fields=$('#sd-fields');
+    fields.innerHTML='<p class="sd-small"><strong>Participation only — no winners or rankings.</strong> '+(fitness?'Earn 1 fitness credit for each completed 20-minute block, including walking.':'Earn 1 adventure credit per hour spent in nature (partial hours are prorated).')+' Double credits for each member sharing the activity. Log a single stretch of time as either Fitness or Adventure, never both.</p>'+
+      '<label for="sd-activity-kind">Activity</label><select id="sd-activity-kind" required></select><div id="sd-other-activity" hidden><label for="sd-other-name">Activity name</label><input id="sd-other-name" maxlength="70"></div>'+
+      '<div class="sd-game-layout"><div><label for="sd-activity-date">Date</label><input id="sd-activity-date" type="date" required></div><div><label for="sd-activity-time">Start time</label><input id="sd-activity-time" type="time" required></div></div>'+
+      '<label for="sd-duration">Duration (minutes)</label><input id="sd-duration" type="number" min="1" max="1440" step="1" value="'+(fitness?20:60)+'" required>'+
+      '<label for="sd-activity-member">Member logging the activity</label><select id="sd-activity-member" required></select>'+
+      '<fieldset class="sd-finish-order"><legend>Shared with other members (optional)</legend><p class="sd-small">Select the people who actually joined you for the full session. Everyone receives double participation credit. If someone joined for only part of the activity, log separate non-overlapping periods.</p><div id="sd-activity-companions"></div></fieldset>'+
+      '<label for="sd-activity-notes">Notes (optional)</label><textarea id="sd-activity-notes" rows="2" maxlength="150" placeholder="Where you went or what you did"></textarea>';
+    const activity=$('#sd-activity-kind');addOption(activity,'','Choose an activity');
+    for(const item of fitness?['Walking','Running / jogging','Cycling','Rowing','Swimming','Strength training','Yoga / stretching','Elliptical / treadmill','Fitness class','Other activity']:['Hiking','Fishing','Kayaking','Paddleboarding','Canoeing','Cycling in nature','Nature walk','Camping','Birdwatching','Trail exploration','Outdoor sightseeing','Other activity'])addOption(activity,item);
+    activity.onchange=()=>{const other=activity.value==='Other activity';$('#sd-other-activity').hidden=!other;$('#sd-other-name').required=other};
+    const parts=todayParts(fitness?20:60);$('#sd-activity-date').value=parts.date;$('#sd-activity-date').max=todayParts(0).date;$('#sd-activity-time').value=parts.time;
+    const member=$('#sd-activity-member');memberSelect(member);const companions=$('#sd-activity-companions');
+    function refresh(){const selected=new Set(Array.from(companions.querySelectorAll('input:checked')).map(el=>el.value));companions.replaceChildren();for(const name of roster){if(name===member.value)continue;const lab=make('label',undefined,'sd-check');const check=make('input');check.type='checkbox';check.value=name;check.checked=selected.has(name);lab.append(check,document.createTextNode(' '+name));companions.append(lab)}}
+    member.onchange=refresh;refresh();
+  }
+  function submitActivity(){
+    const value=id=>$('#'+id).value,category=active==='fitness'?'Fitness':'Adventure / Outdoors',fitness=active==='fitness',name=value('sd-activity-kind')==='Other activity'?value('sd-other-name').trim():value('sd-activity-kind'),date=value('sd-activity-date'),time=value('sd-activity-time'),minutes=Number(value('sd-duration')),member=value('sd-activity-member');
+    const members=[member,...Array.from($('#sd-activity-companions').querySelectorAll('input:checked')).map(el=>el.value)].filter(Boolean);
+    const start=new Date(date+'T'+time).getTime(),end=start+minutes*60000;
+    const fail=(status,rule)=>showVerdict({state:'refer',status,say:'“Let’s get the details straight.”',rule});
+    if(!name||!member||!Number.isFinite(start)||!Number.isFinite(minutes)||minutes<=0||end>Date.now())return fail('Check activity details','Log completed time, with a member, activity, date and start time. The end must not be in the future.');
+    if(fitness&&minutes<20)return fail('Not yet qualified','Walking and other fitness activities qualify in completed 20-minute blocks.');
+    for(const entry of records.values()){const a=entry.activity;if(a&&start<a.end&&end>a.start&&members.some(n=>a.members.includes(n)))return fail('Time already logged','At least one selected member already has overlapping Fitness or Adventure time in the practice ledger. A hike and a walk cannot claim the same minutes. Choose only one category or enter a different time.');}
+    const factor=members.length>1?2:1,points=(fitness?Math.floor(minutes/20):minutes/60)*factor,display=Number(points.toFixed(2));
+    showVerdict({state:'accepted',status:'Participation recorded · practice',say:members.length>1?'“Good company makes the outing twice as fine.”':'“That’s honest time well spent!”',rule:'No competitive result or win rate. '+display+' participation '+(display===1?'credit':'credits')+' for each member'+(factor===2?' (double for shared time)':'')+'. The same minutes cannot count twice.',key:'activity:'+String(++sequence),record:{title:category+' · '+name+' · '+date,details:members.join(' & ')+' · '+time+' · '+minutes+' min'+(value('sd-activity-notes').trim()?' · '+value('sd-activity-notes').trim():''),credit:display+' credits each',activity:{category,members,start,end,points}}});
+  }
+  function initFishingFields(){
+    const fields=$('#sd-fields');fields.innerHTML='<p class="sd-small">Competitive fishing is a game, not a separate activity tab. The five longest verified bass count toward the fishing total. Log time fishing in Adventure / Outdoors separately if you wish; do not also claim that same time as Fitness.</p><label for="sd-fish-member">Member who caught the fish</label><select id="sd-fish-member" required></select><label for="sd-fish-date">Date caught</label><input id="sd-fish-date" type="date" required><label for="sd-length">Bass length (inches)</label><input id="sd-length" type="number" min="1" max="40" step="0.25" value="16" required><label class="sd-check"><input id="sd-photo" type="checkbox"> A photograph confirms length on a measuring board (simulated)</label><button type="button" id="sd-back-game">Choose another game</button>';
+    memberSelect($('#sd-fish-member'));$('#sd-fish-date').value=todayParts(0).date;$('#sd-fish-date').max=todayParts(0).date;$('#sd-back-game').onclick=()=>showScenario('submit');
+  }
+  function submitFishing(){
+    const member=$('#sd-fish-member').value,date=$('#sd-fish-date').value,length=Number($('#sd-length').value),photo=$('#sd-photo').checked;
+    if(!member||!date||!Number.isFinite(length)||length<=0)return;
+    if(!photo)return showVerdict({state:'pending',status:'Awaiting photo evidence',say:'“A grand tale, but I’ll need a photograph.”',rule:'Only verified bass lengths enter the top-five record. This preview simulates the photograph check.'});
+    showVerdict({state:'accepted',status:'Catch entered · practice',say:'“A measured bass and a photograph? Into the book it goes.”',rule:'The top five verified bass lengths are totaled for each member. Time spent fishing may separately qualify as an outdoor activity, not as both Adventure and Fitness.',key:'catch:'+String(++sequence),record:{title:'Fishing · Bass catch · '+date,details:member+' · '+length+' inches · photo verified (simulation)',credit:'Top-five candidate',catch:{member,length}}});
   }
   function showVerdict(result) {
     verdict.className='sd-verdict sd-'+result.state;
@@ -222,7 +254,7 @@ function seamusDemoPage(options={}) {
   }
   $('#sd-form').addEventListener('submit',ev=>{
     ev.preventDefault();
-    if(active==='submit') submitPractice();else showVerdict(rule());
+    if(active==='submit')submitPractice();else if(active==='fitness'||active==='outdoors')submitActivity();else if(active==='fishing')submitFishing();else showVerdict(rule());
   });
   $('#sd-reset').addEventListener('click',()=>{records.clear();renderLedger();showScenario(active)});
   showScenario(active);renderLedger();
