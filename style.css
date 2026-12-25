@@ -278,3 +278,28 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 #book-member-access h3{font-size:clamp(22px,4.5vw,29px);color:#173c32}
 #book-member-access .book-entry-actions{color:#173c32}
 @media(max-width:550px){.home-route .home-book-entry{margin:12px 12px 2px}.book-entry{gap:12px;padding:14px;align-items:flex-start}.book-entry img,.games-book-entry img{width:70px;height:86px}.book-entry-copy h2,.book-entry-copy h3{font-size:24px}.book-entry-copy p{font-size:15px}.book-entry-actions{gap:10px}.book-entry-primary{width:100%}.book-entry-actions a:not(.book-entry-primary){font-size:13px}}
+
+
+/* Compact opening proclamation; the crest and welcome fit directly below it. */
+.home-route .opening-proclamation{gap:16px;margin:10px 16px 8px;padding:13px 20px;box-shadow:none}
+.opening-proclamation .proclamation-date{margin:0 0 4px;font-size:11px;line-height:1.3}
+.opening-proclamation h2{font-size:clamp(24px,4vw,32px);line-height:1.08;margin:0 0 3px}
+.opening-proclamation .proclamation-copy .proclamation-subtitle{font-size:clamp(15px,2.5vw,18px);line-height:1.3;margin:0;color:#f9efdb}
+.proclamation-link{min-height:42px;padding:10px 14px;font-size:15px}
+.home-route #hero{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto auto;column-gap:20px;row-gap:4px;max-width:900px;align-items:center;justify-content:center;text-align:left;padding:12px 20px 4px}
+.home-route #hero img{width:clamp(110px,16vw,170px);grid-column:1;grid-row:1 / span 2;align-self:center;justify-self:center}
+.home-route #hero .hero-menu{display:contents}
+.home-route #hero .eyebrow{grid-column:2;grid-row:1;align-self:end;margin:0}
+.home-route #hero h1{grid-column:2;grid-row:2;align-self:start;font-size:clamp(25px,4vw,38px);margin:0}
+.home-route #hero .hero-actions{grid-column:1 / -1;grid-row:3;margin-top:12px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.home-route #hero .hero-actions a{min-height:48px}
+@media(max-width:620px){
+ .home-route .opening-proclamation{margin:10px 12px 6px;padding:12px 14px}
+ .opening-proclamation .proclamation-date{font-size:10px;margin:0 0 4px}
+ .proclamation-link{margin:9px auto 0;min-height:38px;width:auto;max-width:none;font-size:14px;padding:9px 14px}
+ .home-route #hero{padding:8px 14px 0;column-gap:12px}
+ .home-route #hero img{width:88px}
+ .home-route #hero .eyebrow{font-size:10px}
+ .home-route #hero h1{font-size:clamp(21px,5.6vw,27px);line-height:1.12}
+ .home-route #hero .hero-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
+}
