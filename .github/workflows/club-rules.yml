@@ -28,7 +28,7 @@ jobs:
           import {readFileSync} from 'node:fs';
           import assert from 'node:assert/strict';
           import {initializeTestEnvironment,assertSucceeds as ok,assertFails as deny} from '@firebase/rules-unit-testing';
-          import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp,Timestamp,runTransaction} from 'firebase/firestore';
+          import {doc,getDoc,getDocs,collection,setDoc,updateDoc,serverTimestamp,Timestamp,runTransaction,query,where} from 'firebase/firestore';
           const env=await initializeTestEnvironment({projectId:'demo-mcadams-pub',firestore:{rules:readFileSync('firestore.rules','utf8')}});
           const owner=env.authenticatedContext('C7NQ7PWplzZk0VztDwwQjx33Thr2').firestore();
           const guest=env.authenticatedContext('guest',{email:'guest@example.com',email_verified:true}).firestore();
@@ -97,6 +97,47 @@ jobs:
             await ok(updateDoc(mem(owner,'guest'),{status:'active',statusChangedAt:serverTimestamp()}));
             await ok(getDoc(content(guest)));
             console.log('PASS: invitation-only membership and access rules');
+            await env.withSecurityRulesDisabled(async ctx=>{
+              const db=ctx.firestore();
+              for(const [id,name,email] of [['other','Other Member','other@example.com'],['third','Third Member','third@example.com']]){
+                await setDoc(mem(db,id),{name,email,status:'active',accepted:true,joinedAt:Timestamp.now(),inviteCode:'seed',physicalSigned:false});
+              }
+            });
+            const third=env.authenticatedContext('third',{email:'third@example.com',email_verified:true}).firestore();
+            const roster=(db,id)=>ref(db,'ledgerRoster',id);
+            await ok(setDoc(roster(guest,'guest'),{name:'Test Member'}));
+            await ok(setDoc(roster(other,'other'),{name:'Other Member'}));
+            await deny(setDoc(roster(guest,'other'),{name:'Other Member'}));
+            await deny(setDoc(roster(guest,'guest'),{name:'Test Member',email:'guest@example.com'}));
+            await deny(getDocs(collection(anon,'ledgerRoster')));
+            await ok(getDocs(collection(guest,'ledgerRoster')));
+            const entry=(db,id)=>ref(db,'ledgerEntries',id);
+            const id='a'.repeat(64);
+            const data=()=>({type:'game',title:'English darts',variant:'501',date:'2027-01-01',time:'18:00',round:'1',classification:'official',score:'501–350',outsiders:'',notes:'',participantUids:['guest','other'],participantNames:['Test Member','Other Member'],places:{guest:1,other:2},organizers:[],hosts:[],authorUid:'guest',status:'submitted',createdAt:serverTimestamp()});
+            await deny(setDoc(entry(anon,id),data()));
+            await deny(setDoc(entry(third,id),{...data(),authorUid:'third'}));
+            await ok(setDoc(entry(guest,id),data()));
+            await ok(getDoc(entry(other,id)));
+            await deny(getDoc(entry(third,id)));
+            await deny(getDoc(entry(anon,id)));
+            await ok(getDocs(query(collection(other,'ledgerEntries'),where('participantUids','array-contains','other'))));
+            await deny(getDocs(collection(other,'ledgerEntries')));
+            await deny(setDoc(entry(other,id),{...data(),authorUid:'other'}));
+            await deny(updateDoc(entry(guest,id),{status:'approved',ruling:'self approval',reviewedAt:serverTimestamp()}));
+            await ok(updateDoc(entry(owner,id),{status:'approved',ruling:'Accepted',reviewedAt:serverTimestamp()}));
+            await deny(updateDoc(entry(owner,id),{score:'forged',status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
+            const sid='b'.repeat(64),social=()=>({...data(),type:'social',title:'Game night',variant:'',score:'',places:{},organizers:['guest'],hosts:['other']});
+            await deny(setDoc(entry(guest,sid),{...social(),hosts:['third']}));
+            await ok(setDoc(entry(guest,sid),social()));
+            await deny(setDoc(entry(other,sid),{...social(),authorUid:'other'}));
+            await ok(setDoc(ref(guest,'ledgerPreferences','guest'),{emailOptIn:true,updatedAt:serverTimestamp()}));
+            await deny(getDoc(ref(other,'ledgerPreferences','guest')));
+            await deny(setDoc(ref(other,'ledgerPreferences','guest'),{emailOptIn:false,updatedAt:serverTimestamp()}));
+            await ok(setDoc(ref(guest,'ledgerPreferences','guest'),{emailOptIn:false,updatedAt:serverTimestamp()}));
+            await ok(updateDoc(mem(owner,'guest'),{status:'suspended',statusChangedAt:serverTimestamp()}));
+            await deny(getDoc(entry(guest,id)));
+            await deny(getDocs(collection(guest,'ledgerRoster')));
+            console.log('PASS: private member ledger, single record, Duke-only review, social roles and private opt-in.');
           } finally {await env.cleanup();}
           EOF
           npx firebase emulators:exec --only firestore --project demo-mcadams-pub --config firebase.test.json 'node club-rules-test.mjs'
