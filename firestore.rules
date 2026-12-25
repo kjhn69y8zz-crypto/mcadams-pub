@@ -202,20 +202,8 @@ service cloud.firestore {
           && d.keys().hasAll(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt'])
           && d.type in ['game','social']
           && bounded(d.title,1,100) && bounded(d.variant,0,80)
-          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}
-      allow read: if owner() || activeMember();
-      allow write: if owner();
-    }
-  }
-}
-)
-          && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}
-      allow read: if owner() || activeMember();
-      allow write: if owner();
-    }
-  }
-}
-)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
           && bounded(d.round,0,80) && bounded(d.score,0,160)
           && bounded(d.outsiders,0,300) && bounded(d.notes,0,600)
           && d.participantUids is list && d.participantUids.size() >= 1 && d.participantUids.size() <= 32
@@ -235,13 +223,7 @@ service cloud.firestore {
       // Member queries must be constrained to their own participant UID.
       allow get, list: if owner() || (activeMember() && request.auth.uid in resource.data.participantUids);
       // Create-only for reporters. Existing records cannot be overwritten by a second report.
-      allow create: if clubSubmitter() && id.matches('^[a-f0-9]{64}
-      allow read: if owner() || activeMember();
-      allow write: if owner();
-    }
-  }
-}
-) && validEntry(request.resource.data);
+      allow create: if clubSubmitter() && id.matches('^[a-f0-9]{64}$') && validEntry(request.resource.data);
       allow update: if owner()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','ruling','reviewedAt'])
         && request.resource.data.status in ['approved','history only','declined','duplicate']
