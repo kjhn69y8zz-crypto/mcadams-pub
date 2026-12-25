@@ -110,23 +110,30 @@ function drawStandingTable(parent,title,rows,kind){
  rows.forEach((p,i)=>{const score=pointKind?p.points:rate(p);if(previous===null||score!==previous)rank=i+1;previous=score;const tr=make('tr');const values=[...(owner?[String(rank)]:[]),p.name,...(pointKind?[String(p.played),fmt(p.points)]:[String(p.played),String(p.wins),Math.round(100*rate(p))+'%'])];for(const v of values)tr.append(make('td',v));body.append(tr)});
  table.append(body);section.append(table);parent.append(section);
 }
+// Competitive Cup points use absolute targets, not the strongest member's record.
+function competitiveCupScore(played,wins){
+ const winRate=played>0?wins/played:0;
+ const performance=30*winRate,participation=20*Math.min(Math.max(played,0),30)/30;
+ return {performance,participation,total:performance+participation,qualifies:played>=10};
+}
 function drawCup(approved,pending){
- const parent=$('cupStandings');parent.replaceChildren();parent.append(make('h3','Provisional Blarney Cup standings'),make('p','Competitive games 50% · Fitness 20% · Fellowship 20% · Outdoors 10%','cup-rule'));
+ const parent=$('cupStandings');parent.replaceChildren();parent.append(make('h3','Provisional Blarney Cup standings'),make('p','Competitive games 50% · Fitness 20% · Fellowship 20% · Outdoors 10%','cup-rule'),make('p','Competitive points: up to 30 for win rate and 20 for participation (full credit at 30 approved matches). At least 10 approved competitive games are needed to qualify.'));
  const players=new Map();function player(d,uid,i){if(!players.has(uid))players.set(uid,{uid,name:roster.get(uid)||d.participantNames[i]||'Member',played:0,wins:0,fitness:0,social:0,adventure:0,pending:0});return players.get(uid)}
  for(const d of approved){if(d.type==='game'&&d.classification==='friendly')continue;d.participantUids.forEach((uid,i)=>{if(!owner&&uid!==user.uid)return;const p=player(d,uid,i);if(d.type==='game'){p.played++;p.wins+=Number(d.places[uid]===1)}else if(d.type==='social')p.social+=getPoints(d,uid);else if(timed(d))p[d.type]+=credits(d)})}
  for(const d of pending.filter(x=>x.type==='game'))d.participantUids.forEach((uid,i)=>{if(owner||uid===user.uid)player(d,uid,i).pending++});
  const rows=[...players.values()];if(!rows.length){parent.append(make('p','No eligible approved results or competitive submissions yet.'));return}
  const rate=p=>p.played?p.wins/p.played:0,qualifies=p=>p.played>=10;
- if(!owner){const p=rows[0];parent.append(make('p',`Your progress: ${p.played}/10 approved games for Cup eligibility; ${Math.round(rate(p)*100)}% win rate. Fitness ${fmt(p.fitness)} credits · Fellowship ${fmt(p.social)} points · Outdoors ${fmt(p.adventure)} credits. Club-wide normalization is visible to the Duke.`));return}
- const maximum=(key,eligible=false)=>Math.max(0,...rows.filter(p=>!eligible||qualifies(p)).map(key)),leaders={game:maximum(rate,true),fitness:maximum(p=>p.fitness),social:maximum(p=>p.social),adventure:maximum(p=>p.adventure)};
+ for(const p of rows)p.competitive=competitiveCupScore(p.played,p.wins);
+ if(!owner){const p=rows[0];parent.append(make('p',`Your progress: ${p.played}/10 approved games for Cup eligibility; ${Math.round(rate(p)*100)}% win rate. Competitive points${qualifies(p)?'':' (progress only; not yet qualified)'}: ${fmt(p.competitive.performance)}/30 performance + ${fmt(p.competitive.participation)}/20 participation = ${fmt(p.competitive.total)}/50. Fitness ${fmt(p.fitness)} credits · Fellowship ${fmt(p.social)} points · Outdoors ${fmt(p.adventure)} credits. Club-wide normalization is visible to the Duke.`));return}
+ const maximum=key=>Math.max(0,...rows.map(key)),leaders={fitness:maximum(p=>p.fitness),social:maximum(p=>p.social),adventure:maximum(p=>p.adventure)};
  const weighted=(value,leader,weight)=>leader>0?value/leader*weight:0;
- for(const p of rows){p.gameScore=qualifies(p)?weighted(rate(p),leaders.game,50):0;p.fitnessScore=weighted(p.fitness,leaders.fitness,20);p.socialScore=weighted(p.social,leaders.social,20);p.adventureScore=weighted(p.adventure,leaders.adventure,10);p.total=p.gameScore+p.fitnessScore+p.socialScore+p.adventureScore;}
+ for(const p of rows){p.gameScore=qualifies(p)?p.competitive.total:0;p.fitnessScore=weighted(p.fitness,leaders.fitness,20);p.socialScore=weighted(p.social,leaders.social,20);p.adventureScore=weighted(p.adventure,leaders.adventure,10);p.total=p.gameScore+p.fitnessScore+p.socialScore+p.adventureScore;}
  const eligible=rows.filter(qualifies).length;
  parent.append(make('p',eligible?'Approved entries only. The scoring system and Cup standings are provisional while the rules are refined.':'No member has reached the 10-approved-game minimum yet. The Cup is unranked; category standings below still show progress.'));
- const wrap=make('div',undefined,'cup-scroll'),table=make('table',undefined,'standing-table'),head=make('thead'),hr=make('tr');for(const label of ['Rank','Member','Games / 10','Win %','Games / 50','Fitness / 20','Fellowship / 20','Outdoors / 10','Cup / 100']){const th=make('th',label);th.scope='col';hr.append(th)}head.append(hr);table.append(head);
+ const wrap=make('div',undefined,'cup-scroll'),table=make('table',undefined,'standing-table'),head=make('thead'),hr=make('tr');for(const label of ['Rank','Member','Games / 10','Win %','Performance / 30','Participation / 20','Games / 50','Fitness / 20','Fellowship / 20','Outdoors / 10','Cup / 100']){const th=make('th',label);th.scope='col';hr.append(th)}head.append(hr);table.append(head);
  const body=make('tbody');rows.sort((a,b)=>Number(qualifies(b))-Number(qualifies(a))||b.total-a.total||b.played-a.played||a.name.localeCompare(b.name));let rank=0,last=null;
- rows.forEach((p,i)=>{if(qualifies(p)&&(last===null||Math.abs(last-p.total)>1e-9))rank=i+1;if(qualifies(p))last=p.total;const tr=make('tr'),vals=[qualifies(p)?String(rank):'—',p.name,String(p.played)+(p.pending?' (+'+p.pending+' pending)':'')+' / 10',p.played?Math.round(rate(p)*100)+'%':'—',qualifies(p)?fmt(p.gameScore):'—',fmt(p.fitnessScore),fmt(p.socialScore),fmt(p.adventureScore),qualifies(p)?fmt(p.total):'Not qualified'];for(const value of vals)tr.append(make('td',value));body.append(tr)});table.append(body);wrap.append(table);parent.append(wrap);
- parent.append(make('p','Each category leader sets the scale; the competitive leader must meet the 10-match minimum. A zero-credit category contributes zero. Rank uses unrounded weighted totals; ties share a rank. Awaiting-review entries do not add Cup points.','muted'));
+ rows.forEach((p,i)=>{if(qualifies(p)&&(last===null||Math.abs(last-p.total)>1e-9))rank=i+1;if(qualifies(p))last=p.total;const tr=make('tr'),vals=[qualifies(p)?String(rank):'—',p.name,String(p.played)+(p.pending?' (+'+p.pending+' pending)':'')+' / 10',p.played?Math.round(rate(p)*100)+'%':'—',fmt(p.competitive.performance),fmt(p.competitive.participation),qualifies(p)?fmt(p.gameScore):'—',fmt(p.fitnessScore),fmt(p.socialScore),fmt(p.adventureScore),qualifies(p)?fmt(p.total):'Not qualified'];for(const value of vals)tr.append(make('td',value));body.append(tr)});table.append(body);wrap.append(table);parent.append(wrap);
+ parent.append(make('p','Competitive points use fixed targets: win rate × 30 plus min(approved matches, 30) ÷ 30 × 20. The performance and participation columns show progress even before qualification; the 50-point game score and Cup total count only after 10 approved games. Fitness, fellowship and outdoors are scaled to their category leaders. A zero-credit category contributes zero. Rank uses unrounded totals; ties share a rank. Awaiting-review entries do not add Cup points.','muted'));
 }
 const gameDivisions=[
  ['Pub & Tabletop Games',['English darts','American darts','Irish rings','Bankshot shuffleboard','Crokinole','Klask','Shut the Box','Tabletop cornhole','Chess','Trivial Pursuit','Mahjong','Monopoly','Catan','Clue','Rummikub','Poker (no stakes)','Trivia night']],
@@ -206,6 +213,7 @@ observeAuth(async u=>{
  $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;$('reviewNav').hidden=!owner;status(owner?'Welcome, Your Grace.':'Welcome to your private Blarney Ledger.');if(!embeddedReport&&location.hash==='#reportPanel')requestAnimationFrame(()=>$('reportPanel').scrollIntoView({block:'start'}));listen();
  }catch(err){status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
 });
+
 
 
 
