@@ -8,7 +8,10 @@ const status=m=>$('status').textContent=m,reportStatus=m=>$('reportStatus').text
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const displayDate=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const displayTime=()=>new Date().toTimeString().slice(0,5);
-let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0;
+let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
+const pageSize=20,entryLimits=new Map();
+function updateSubmitAvailability(){$('submit').disabled=!rosterReady||!entriesReady||submitting;}
+function updateLoadStatus(){const m=$('reportLoadStatus');m.textContent=!rosterReady?'Loading the signed member directory…':!entriesReady?'Checking for previously recorded results…':'';updateSubmitAvailability();}
 const games=['English darts','American darts','Irish rings','Bankshot shuffleboard','Crokinole','Klask','Shut the Box','Tabletop cornhole','Chess','Trivial Pursuit','Mahjong','Monopoly','Catan','Clue','Rummikub','Poker (no stakes)','FIFA soccer','Golden Tee','Big Buck Hunter','Super Smash Bros.','Cornhole','Basketball','Volleyball','Pickleball','Bowling','Golf','Trivia night','Fantasy football','Fantasy baseball','Fantasy sports','Bass fishing tournament','Other game'];
 for(const game of games){const opt=make('option');opt.value=game;$('games').append(opt)}
 let mode='individual';
@@ -22,8 +25,8 @@ function selectedPeople(){
  return [...$('people').querySelectorAll('.ledger-person')].map(row=>({uid:row.querySelector('.member').value,place:mode==='team'?Number(row.closest('.team-group').dataset.place):Number(row.querySelector('.place').value),organize:row.querySelector('.organize').checked,host:row.querySelector('.host').checked})).filter(p=>p.uid);
 }
 function updateOptions(){
- const selects=[...$('people').querySelectorAll('.member')], selected=new Set(selects.map(s=>s.value).filter(Boolean));
- for(const sel of selects){const value=sel.value;sel.replaceChildren();const empty=make('option','Choose a member…');empty.value='';sel.append(empty);for(const [uid,name] of [...roster].sort((a,b)=>a[1].localeCompare(b[1]))){const opt=make('option',name+(uid===user?.uid?' (you)':''));opt.value=uid;opt.disabled=uid!==value&&selected.has(uid);sel.append(opt)}sel.value=value;}
+ const selects=[...$('people').querySelectorAll('.member')], selected=new Set(selects.map(s=>s.value).filter(Boolean)), sortedRoster=[...roster].sort((a,b)=>a[1].localeCompare(b[1]));
+ for(const sel of selects){const value=sel.value;sel.replaceChildren();const empty=make('option','Choose a member…');empty.value='';sel.append(empty);for(const [uid,name] of sortedRoster){const opt=make('option',name+(uid===user?.uid?' (you)':''));opt.value=uid;opt.disabled=uid!==value&&selected.has(uid);sel.append(opt)}sel.value=value;}
  const full=selects.length>=32;$('addPerson').disabled=full;$('addTeam').disabled=full||$('people').querySelectorAll('.team-group').length>=32;for(const b of $('people').querySelectorAll('.add-team-player'))b.disabled=full;for(const b of $('people').querySelectorAll('.remove-team'))b.hidden=$('people').querySelectorAll('.team-group').length<=2;
 }
 function addRow(parent,p={},place=1){
@@ -56,23 +59,44 @@ function typeChanged(){
 }
 $('type').onchange=typeChanged;$('format').onchange=typeChanged;
 $('addPerson').onclick=()=>addRow($('people'),{},Math.min(32,$('people').children.length+1));$('addTeam').onclick=()=>addGroup([],1);
-function renderRoster(){typeChanged();updateOptions();}
-async function syncDirectory(){
- if(!owner)return;
- const [members,existing]=await Promise.all([getDocs(collection(db,'members')),getDocs(collection(db,'ledgerRoster'))]);
+function renderRoster(){typeChanged();}
+async function syncDirectory(existing,version=sessionVersion){
+ if(!owner||version!==sessionVersion)return;
+ const uid=user.uid;
+ const members=await getDocs(collection(db,'members'));
+ if(!owner||version!==sessionVersion)return;
  const wanted=new Map(members.docs.filter(m=>m.data().accepted===true&&m.data().status==='active').map(m=>[m.id,m.data().name]));
- if(!wanted.has(user.uid))wanted.set(user.uid,'Ignatius McAdams IV');
+ if(!wanted.has(uid))wanted.set(uid,'Ignatius McAdams IV');
+ const existingNames=new Map(existing.docs.map(x=>[x.id,x.data().name]));
  let batch=writeBatch(db),n=0;
- async function flush(){if(n){await batch.commit();batch=writeBatch(db);n=0}}
- for(const [uid,name] of wanted){if(existing.docs.find(x=>x.id===uid)?.data().name===name)continue;batch.set(ref('ledgerRoster',uid),{name});if(++n>=400)await flush()}
+ async function flush(){if(n){if(!owner||version!==sessionVersion)throw Error('Session changed');await batch.commit();batch=writeBatch(db);n=0}}
+ for(const [id,name] of wanted){if(existingNames.get(id)===name)continue;batch.set(ref('ledgerRoster',id),{name});if(++n>=400)await flush()}
  for(const snap of existing.docs)if(!wanted.has(snap.id)){batch.delete(snap.ref);if(++n>=400)await flush()}
- await flush();
+ await flush();return wanted;
 }
-async function refreshRoster(){
- if(owner)await syncDirectory();
- const data=await getDocs(collection(db,'ledgerRoster'));roster=new Map(data.docs.map(x=>[x.id,x.data().name]));renderRoster();
+function installRoster(next,version){
+ if(version!==sessionVersion)return;
+ const changed=next.size!==roster.size||[...next].some(([id,name])=>roster.get(id)!==name);
+ roster=next;rosterReady=true;updateLoadStatus();
+ if(changed||!$('people').children.length){renderRoster();const first=$('people').querySelector('.member');if(first&&!selectedPeople().length&&roster.has(user.uid)){first.value=user.uid;updateOptions()}if(entriesReady&&!embeddedReport){drawStandings();scheduleHistory(version)}}
 }
-$('refreshRoster').onclick=async()=>{try{await refreshRoster();status('Signed member directory refreshed.')}catch{status('Unable to refresh the directory.')}};
+async function refreshRoster(version=sessionVersion,memberName,background=false){
+ const data=await getDocs(collection(db,'ledgerRoster'));
+ if(version!==sessionVersion)return;
+ const next=new Map(data.docs.map(x=>[x.id,x.data().name]));
+ // A just-signed member may not have a names-only directory record yet.
+ if(!owner&&memberName&&next.get(user.uid)!==memberName){
+   const uid=user.uid;await setDoc(ref('ledgerRoster',uid),{name:memberName});if(version!==sessionVersion)return;next.set(uid,memberName);
+ }
+ if(owner&&!next.has(user.uid))next.set(user.uid,'Ignatius McAdams IV');
+ installRoster(next,version);
+ if(owner){
+   const reconcile=async()=>{const wanted=await syncDirectory(data,version);if(wanted)installRoster(wanted,version)};
+   if(background){setTimeout(()=>{if(version===sessionVersion)reconcile().catch(()=>{if(version===sessionVersion)$('rosterStatus').textContent='Directory loaded; automatic refresh could not finish. You can refresh from the Duke’s desk.'})},100)}
+   else await reconcile();
+ }
+}
+$('refreshRoster').onclick=async()=>{const version=sessionVersion;try{await refreshRoster(version);if(version===sessionVersion)status('Signed member directory refreshed.')}catch{if(version===sessionVersion)status('Unable to refresh the directory.')}};
 function norm(s){return s.trim().toLowerCase().replace(/\s+/g,' ')}
 async function fingerprint(parts){const bytes=new TextEncoder().encode(JSON.stringify(parts)),hash=await crypto.subtle.digest('SHA-256',bytes);return [...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('')}
 function getPoints(d,uid){return 1+Number(d.organizers.includes(uid))+Number(d.hosts.includes(uid))}
@@ -82,13 +106,15 @@ function isTeamGame(d){return d.type==='game'&&(/^(Doubles|Team play)(?:$| · )/
 function gameVariant(d){if(!isTeamGame(d))return d.variant||'';if(/^(Doubles|Team play)(?:$| · )/.test(d.variant||''))return d.variant;const groups=resultGroups(d),format=groups.length===2&&groups.every(([,names])=>names.length===2)?'Doubles':'Team play';return format+(d.variant?' · '+d.variant:'');}
 function drawEntries(parent,list,review=false){
  parent.replaceChildren();if(!list.length){parent.append(make('p','No entries yet.'));return}
- for(const d of sortedEntries(list)){const row=make('article',undefined,'ledger-row'),label=kindLabel(d.type);row.append(make('h3',label+' · '+d.title),make('p',d.date+' · '+d.time+(d.round?' · '+d.round:'')+(gameVariant(d)?' · '+gameVariant(d):'')+' · '+d.status));
+ const limit=entryLimits.get(parent.id)||pageSize;
+ for(const d of sortedEntries(list).slice(0,limit)){const row=make('article',undefined,'ledger-row'),label=kindLabel(d.type);row.append(make('h3',label+' · '+d.title),make('p',d.date+' · '+d.time+(d.round?' · '+d.round:'')+(gameVariant(d)?' · '+gameVariant(d):'')+' · '+d.status));
  const names=d.participantUids.map((uid,i)=>(roster.get(uid)||d.participantNames[i])+(d.type==='social'?' ('+getPoints(d,uid)+' '+(getPoints(d,uid)===1?'point':'points')+')':timed(d)?' ('+fmt(credits(d))+' credits)':' (place '+(d.places[uid]||'?')+')'));
  if(isTeamGame(d)){for(const [place,members] of resultGroups(d)){const item=make('div',undefined,'team-result');item.append(make('strong',teamLabel(place)),make('p',members.join(' & ')));row.append(item)}}else row.append(make('p',names.join(' · ')));if(timed(d))row.append(make('p',d.minutes+' minutes · '+(d.participantUids.length>=2?'shared (double credit)':'solo')));if(d.score)row.append(make('p','Score: '+d.score));if(d.outsiders)row.append(make('p','Guests / outsiders: '+d.outsiders));if(d.notes)row.append(make('p',d.notes));if(d.ruling)row.append(make('p','Duke’s ruling: '+d.ruling));if(d.type==='game')row.append(make('p','Classification: '+d.classification,'muted'));
  if(review){const overlap=timed(d)?all.filter(x=>x.id!==d.id&&timed(x)&&['submitted','approved'].includes(x.status)&&timeOverlap(d,x)):[];if(overlap.length)row.append(make('p','Overlapping timed activity — review before approving: '+overlap.map(x=>x.title+' '+x.date+' '+x.time).join(', '),'muted'));const peers=all.filter(x=>x.id!==d.id&&x.status!=='duplicate'&&x.status!=='declined'&&x.type===d.type&&x.date===d.date&&norm(x.title)===norm(d.title)&&x.participantUids.some(u=>d.participantUids.includes(u)));if(peers.length)row.append(make('p','Possible related match(es) on the same date: '+peers.map(x=>x.time+(x.round?' '+x.round:'')).join(', '),'muted'));
  const inp=make('input');inp.maxLength=500;inp.placeholder='Optional ruling / explanation';inp.setAttribute('aria-label','Duke ruling for '+d.title);row.append(inp);
  for(const [txt,st] of [['Approve','approved'],['History only','history only'],['Reject','declined'],['Mark duplicate','duplicate']]){if(d.status===st)continue;const b=make('button',txt);b.type='button';b.onclick=async()=>{if(st==='approved'&&overlap.some(x=>x.status==='approved')){status('This overlaps an already approved fitness or outdoor activity. Resolve the duplicate first.');return}if(!confirm(txt+' this entry?'))return;b.disabled=true;try{await runTransaction(db,async tx=>{const rr=ref('ledgerEntries',d.id),snap=await tx.get(rr);if(!snap.exists())throw Error('Entry removed');tx.update(rr,{status:st,ruling:inp.value.trim(),reviewedAt:serverTimestamp()})})}catch{status('Ruling could not be saved.')}finally{b.disabled=false}};row.append(b)}
  }parent.append(row)}
+ if(list.length>limit){const more=make('button','Show '+Math.min(pageSize,list.length-limit)+' more ('+Math.min(limit,list.length)+' of '+list.length+')','ledger-more');more.type='button';more.onclick=()=>{entryLimits.set(parent.id,limit+pageSize);drawEntries(parent,list,review)};parent.append(more)}
 }
 function drawStats(parent,list,only){
  parent.replaceChildren();const totals=new Map();
@@ -102,12 +128,13 @@ let standingJumped=false;
 function drawStandingTable(parent,title,rows,kind){
  const social=kind==='social',pointKind=kind!=='game',pointCols=social?['Events','Points']:['Activities','Credits'];
  const section=make('section');section.append(make('h3',title));const table=make('table',undefined,'standing-table'),head=make('thead'),hr=make('tr');
+ table.setAttribute('role','table');head.setAttribute('role','rowgroup');hr.setAttribute('role','row');
  const columns=owner?['Rank','Member',...(pointKind?pointCols:['Played','Wins','Win %'])]:['Member',...(pointKind?pointCols:['Played','Wins','Win %'])];
- for(const c of columns){const th=make('th',c);th.scope='col';hr.append(th)}head.append(hr);table.append(head);
- const body=make('tbody'),rate=p=>p.wins/p.played;
+ for(const c of columns){const th=make('th',c);th.scope='col';th.setAttribute('role','columnheader');hr.append(th)}head.append(hr);table.append(head);
+ const body=make('tbody'),rate=p=>p.wins/p.played;body.setAttribute('role','rowgroup');
  rows.sort((a,b)=>pointKind?(b.points-a.points||a.name.localeCompare(b.name)):(rate(b)-rate(a)||a.name.localeCompare(b.name)));
  let rank=0,previous=null;
- rows.forEach((p,i)=>{const score=pointKind?p.points:rate(p);if(previous===null||score!==previous)rank=i+1;previous=score;const tr=make('tr');const values=[...(owner?[String(rank)]:[]),p.name,...(pointKind?[String(p.played),fmt(p.points)]:[String(p.played),String(p.wins),Math.round(100*rate(p))+'%'])];for(const v of values)tr.append(make('td',v));body.append(tr)});
+ rows.forEach((p,i)=>{const score=pointKind?p.points:rate(p);if(previous===null||score!==previous)rank=i+1;previous=score;const tr=make('tr');const values=[...(owner?[String(rank)]:[]),p.name,...(pointKind?[String(p.played),fmt(p.points)]:[String(p.played),String(p.wins),Math.round(100*rate(p))+'%'])];values.forEach((v,i)=>{const cell=make('td',v);cell.dataset.label=columns[i];cell.setAttribute('role','cell');tr.append(cell)});tr.setAttribute('role','row');body.append(tr)});
  table.append(body);section.append(table);parent.append(section);
 }
 // Competitive Cup points use absolute targets, not the strongest member's record.
@@ -130,9 +157,9 @@ function drawCup(approved,pending){
  for(const p of rows){p.gameScore=qualifies(p)?p.competitive.total:0;p.fitnessScore=weighted(p.fitness,leaders.fitness,20);p.socialScore=weighted(p.social,leaders.social,20);p.adventureScore=weighted(p.adventure,leaders.adventure,10);p.total=p.gameScore+p.fitnessScore+p.socialScore+p.adventureScore;}
  const eligible=rows.filter(qualifies).length;
  parent.append(make('p',eligible?'Approved entries only. The scoring system and Cup standings are provisional while the rules are refined.':'No member has reached the 10-approved-game minimum yet. The Cup is unranked; category standings below still show progress.'));
- const wrap=make('div',undefined,'cup-scroll'),table=make('table',undefined,'standing-table'),head=make('thead'),hr=make('tr');for(const label of ['Rank','Member','Games / 10','Win %','Performance / 30','Participation / 20','Games / 50','Fitness / 20','Fellowship / 20','Outdoors / 10','Cup / 100']){const th=make('th',label);th.scope='col';hr.append(th)}head.append(hr);table.append(head);
- const body=make('tbody');rows.sort((a,b)=>Number(qualifies(b))-Number(qualifies(a))||b.total-a.total||b.played-a.played||a.name.localeCompare(b.name));let rank=0,last=null;
- rows.forEach((p,i)=>{if(qualifies(p)&&(last===null||Math.abs(last-p.total)>1e-9))rank=i+1;if(qualifies(p))last=p.total;const tr=make('tr'),vals=[qualifies(p)?String(rank):'—',p.name,String(p.played)+(p.pending?' (+'+p.pending+' pending)':'')+' / 10',p.played?Math.round(rate(p)*100)+'%':'—',fmt(p.competitive.performance),fmt(p.competitive.participation),qualifies(p)?fmt(p.gameScore):'—',fmt(p.fitnessScore),fmt(p.socialScore),fmt(p.adventureScore),qualifies(p)?fmt(p.total):'Not qualified'];for(const value of vals)tr.append(make('td',value));body.append(tr)});table.append(body);wrap.append(table);parent.append(wrap);
+ const wrap=make('div',undefined,'cup-scroll'),table=make('table',undefined,'standing-table cup-table'),head=make('thead'),hr=make('tr'),columns=['Rank','Member','Games / 10','Win %','Performance / 30','Participation / 20','Games / 50','Fitness / 20','Fellowship / 20','Outdoors / 10','Cup / 100'];table.setAttribute('role','table');head.setAttribute('role','rowgroup');hr.setAttribute('role','row');for(const label of columns){const th=make('th',label);th.scope='col';th.setAttribute('role','columnheader');hr.append(th)}head.append(hr);table.append(head);
+ const body=make('tbody');body.setAttribute('role','rowgroup');rows.sort((a,b)=>Number(qualifies(b))-Number(qualifies(a))||b.total-a.total||b.played-a.played||a.name.localeCompare(b.name));let rank=0,last=null;
+ rows.forEach((p,i)=>{if(qualifies(p)&&(last===null||Math.abs(last-p.total)>1e-9))rank=i+1;if(qualifies(p))last=p.total;const tr=make('tr'),vals=[qualifies(p)?String(rank):'—',p.name,String(p.played)+(p.pending?' (+'+p.pending+' pending)':'')+' / 10',p.played?Math.round(rate(p)*100)+'%':'—',fmt(p.competitive.performance),fmt(p.competitive.participation),qualifies(p)?fmt(p.gameScore):'—',fmt(p.fitnessScore),fmt(p.socialScore),fmt(p.adventureScore),qualifies(p)?fmt(p.total):'Not qualified'];vals.forEach((value,i)=>{const cell=make('td',value);cell.dataset.label=columns[i];cell.setAttribute('role','cell');tr.append(cell)});tr.setAttribute('role','row');body.append(tr)});table.append(body);wrap.append(table);parent.append(wrap);
  parent.append(make('p','Competitive points use fixed targets: win rate × 30 plus min(approved matches, 30) ÷ 30 × 20. The performance and participation columns show progress even before qualification; the 50-point game score and Cup total count only after 10 approved games. Fitness, fellowship and outdoors are scaled to their category leaders. A zero-credit category contributes zero. Rank uses unrounded totals; ties share a rank. Awaiting-review entries do not add Cup points.','muted'));
 }
 const gameDivisions=[
@@ -150,6 +177,7 @@ function drawDivisions(results){
  for(const title of [...gameDivisions.map(g=>g[0]),'Other ratified games']){const g=groups.get(title);if(g?.size)drawStandingTable(parent,title,[...g.values()],'game')}
 }
 function drawStandings(){
+ if(!entriesReady)return;
  const list=owner?all:my,seasonSelect=$('standingSeason'),now=currentSeason(),previous=Number(seasonSelect.value)||now,years=[...new Set([now,...list.filter(x=>x.date).map(x=>seasonYear(x.date)).filter(y=>y>=2027)])].sort((a,b)=>b-a);
  seasonSelect.replaceChildren();for(const y of years){const opt=make('option',`${y} season`);opt.value=String(y);seasonSelect.append(opt)}seasonSelect.value=String(years.includes(previous)?previous:now);
  const season=Number(seasonSelect.value),entries=list.filter(d=>seasonYear(d.date)===season),approved=entries.filter(d=>d.status==='approved'),pending=entries.filter(d=>d.status==='submitted'&&d.classification!=='friendly'),preview=$('standingPreview').checked,results=preview?[...approved,...pending]:approved;
@@ -164,13 +192,27 @@ function drawStandings(){
 $('standingSeason').onchange=drawStandings;$('standingPreview').onchange=drawStandings;
 function syncStandingSignIn(){const target=location.hash==='#standings'?'standings':'ledger';$('memberSigninLink').href='club.html?return='+target;$('dukeSigninLink').href='club.html?office=1&return='+target;}
 syncStandingSignIn();window.addEventListener('hashchange',syncStandingSignIn);
-function listen(){
- const base=collection(db,'ledgerEntries');
- stops.push(onSnapshot(query(base,where('participantUids','array-contains',user.uid)),snap=>{my=snap.docs.map(x=>({id:x.id,...x.data()}));drawEntries($('myEntries'),my);drawStats($('myStats'),my,user.uid);if(!owner)drawStandings()},()=>status('Unable to load your personal ledger.')));
- if(owner)stops.push(onSnapshot(base,snap=>{all=snap.docs.map(x=>({id:x.id,...x.data()}));drawEntries($('allEntries'),all,true);drawStats($('allStats'),all);drawStandings()},()=>status('Unable to load the Duke’s desk.')));
+function scheduleHistory(version=sessionVersion){
+ if(embeddedReport)return;
+ if(historyTimer!==null)clearTimeout(historyTimer);
+ historyTimer=setTimeout(()=>{
+   historyTimer=null;if(version!==sessionVersion||!entriesReady)return;
+   drawEntries($('myEntries'),my);drawStats($('myStats'),my,user.uid);
+   if(owner){drawEntries($('allEntries'),all,true);drawStats($('allStats'),all)}
+ },60);
+}
+function listen(version){
+ const base=collection(db,'ledgerEntries'),q=owner?base:query(base,where('participantUids','array-contains',user.uid));
+ stops.push(onSnapshot(q,{includeMetadataChanges:true},snap=>{
+   if(version!==sessionVersion||snap.metadata.fromCache)return;
+   const entries=snap.docs.map(x=>({id:x.id,...x.data()}));
+   if(owner){all=entries;my=all.filter(d=>d.participantUids.includes(user.uid))}else my=entries;
+   entriesReady=true;updateLoadStatus();
+   if(!embeddedReport){drawStandings();scheduleHistory(version)}
+ },()=>{if(version!==sessionVersion)return;entriesReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to check existing results. Reload the Ledger before submitting.';status('Unable to load the secure ledger entries.');$('cupStandings').replaceChildren(make('p','Unable to load standings. Please reload.'));}));
 }
 $('report').onsubmit=async e=>{
- e.preventDefault();const b=$('submit');b.disabled=true;reportStatus('');
+ e.preventDefault();if(!entriesReady||!rosterReady||submitting)return;const version=sessionVersion;submitting=true;updateSubmitAvailability();reportStatus('');
  try{
  const type=$('type').value,title=$('title').value.trim(),date=$('date').value,time=$('time').value,round=$('round').value.trim(),social=type==='social',activity=timed(type),game=type==='game',minutes=activity?Number($('minutes').value):0,customVariant=game?$('variant').value.trim():'',classification=game?$('classification').value:'official',score=game?$('score').value.trim():'',outsiders=game?$('outsiders').value.trim():'',notes=$('notes').value.trim();
  const people=selectedPeople().sort((a,b)=>a.uid.localeCompare(b.uid));
@@ -198,24 +240,30 @@ $('report').onsubmit=async e=>{
  if(related.length&&!confirm('A similar entry already exists on this date. Submit only if this is a separate event or round. Continue?'))return;
  await setDoc(ref('ledgerEntries',id),{type,title,variant,date,time,round,classification,score,outsiders,notes,participantUids,participantNames,places,organizers,hosts,...(activity?{minutes}:{}),authorUid:user.uid,status:'submitted',createdAt:serverTimestamp()});
  reportStatus('Recorded once for everyone. Named members can see it in their private ledger. Awaiting the Duke’s review.');$('report').reset();$('date').value=displayDate();$('time').value=displayTime();$('people').replaceChildren();renderRoster();
- }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, your membership may have changed, or the ledger is unavailable. Check your entries before trying again.':err.message||'Unable to report event.')}finally{b.disabled=false}
+ }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, your membership may have changed, or the ledger is unavailable. Check your entries before trying again.':err.message||'Unable to report event.')}finally{if(version===sessionVersion){submitting=false;updateSubmitAvailability()}}
 };
 $('savePreference').onclick=async()=>{try{await setDoc(ref('ledgerPreferences',user.uid),{emailOptIn:$('emailOptIn').checked,updatedAt:serverTimestamp()});$('prefStatus').textContent=$('emailOptIn').checked?'Email opt-in saved. Delivery will begin only after a mail service is enabled. Private in-app notifications are active.':'Email opt-in disabled. Private in-app notifications remain active.'}catch{$('prefStatus').textContent='Could not save your preference.'}};
 $('signout').onclick=()=>logout();
 $('retryLedger').onclick=()=>location.reload();
 observeAuth(async u=>{
- const version=++sessionVersion;for(const stop of stops)stop();stops=[];user=u;owner=!!u&&isOwner(u);my=[];all=[];roster=new Map();standingJumped=false;$('people').replaceChildren();$('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';
+ const version=++sessionVersion;for(const stop of stops)stop();stops=[];if(historyTimer!==null){clearTimeout(historyTimer);historyTimer=null}entryLimits.clear();
+ user=u;owner=!!u&&isOwner(u);my=[];all=[];roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
+ $('people').replaceChildren();$('myEntries').replaceChildren(make('p','Loading entries…'));$('myStats').replaceChildren();$('allEntries').replaceChildren(make('p','Loading review entries…'));$('allStats').replaceChildren();$('cupStandings').replaceChildren(make('p','Loading Cup standings…'));$('divisionTables').replaceChildren();$('standingTables').replaceChildren();$('standingSummary').replaceChildren();$('standingMode').textContent='';$('standingAccess').textContent='';$('emailOptIn').checked=false;$('savePreference').disabled=true;
+ $('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';$('rosterStatus').textContent='';updateLoadStatus();status('Checking member access…');
  if(!u){$('signin').hidden=false;status('Sign in to access your ledger.');return}
+ let memberName;
  try{
- if(!owner){const membership=await getDoc(ref('members',u.uid)),d=membership.data();if(!u.emailVerified||d?.status!=='active'||d.email!==u.email){$('signin').hidden=false;status('This account could not be verified as an active member.');$('signinHelp').textContent='If you already signed the Book, use Returning member sign-in to switch to the same email or Google account you originally used. Do not sign again.';return}await setDoc(ref('ledgerRoster',u.uid),{name:d.name})}
- if(version!==sessionVersion)return;
- await refreshRoster();const pref=await getDoc(ref('ledgerPreferences',u.uid));if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;
- $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;$('reviewNav').hidden=!owner;status(owner?'Welcome, Your Grace.':'Welcome to your private Blarney Ledger.');if(!embeddedReport&&location.hash==='#reportPanel')requestAnimationFrame(()=>$('reportPanel').scrollIntoView({block:'start'}));listen();
- }catch(err){status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
+  if(!owner){const membership=await getDoc(ref('members',u.uid)),d=membership.data();if(version!==sessionVersion)return;if(!u.emailVerified||d?.status!=='active'||d.email!==u.email){$('signin').hidden=false;status('This account could not be verified as an active member.');$('signinHelp').textContent='If you already signed the Book, use Returning member sign-in to switch to the same email or Google account you originally used. Do not sign again.';return}memberName=d.name}
+  if(version!==sessionVersion)return;
+  // Show the authorized shell immediately. Fetch independent data concurrently.
+  $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;$('reviewNav').hidden=!owner;
+  status(owner?'Welcome, Your Grace.':'Welcome to your private Blarney Ledger.');updateLoadStatus();
+  if(!embeddedReport&&['#reportPanel','#standings','#duke'].includes(location.hash)){
+   const target=$(location.hash.slice(1));if(target&&!target.hidden)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
+  }
+  listen(version);
+  refreshRoster(version,memberName,true).catch(()=>{if(version!==sessionVersion)return;rosterReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to load the signed member directory. Reload the Ledger before submitting.';});
+  if(!embeddedReport)getDoc(ref('ledgerPreferences',u.uid)).then(pref=>{if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;$('savePreference').disabled=false}).catch(()=>{if(version===sessionVersion)$('prefStatus').textContent='Could not load notification preferences. Reload to try again.'});
+ }catch(err){if(version!==sessionVersion)return;status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
 });
-
-
-
-
-
 
