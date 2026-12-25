@@ -211,3 +211,13 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 @media(max-width:650px){.living-book-toolbar{justify-content:center}.book-page-controls{width:100%;justify-content:center}.living-register-spread .book-page-frame{min-height:340px}}
 
 .conclave.approved .seals span{color:#163a31;background:#dfb45d;border-color:#f5dc96;box-shadow:0 0 0 2px #dfb45d30}
+
+.opening-proclamation{display:none}
+.home-route .opening-proclamation{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:16px 16px 20px;padding:24px 30px;background:#173c32;color:#f9efdb;border:1px solid #d7ac5b;border-radius:7px;box-shadow:inset 0 0 0 4px #173c32,inset 0 0 0 5px #b794573d,0 5px 20px #0002;text-align:left}
+.opening-proclamation .proclamation-date{color:#e4c17e;font:600 11px/1.4 system-ui;letter-spacing:.10em;text-transform:uppercase;margin:0 0 9px}
+.opening-proclamation h2{font-size:clamp(34px,5vw,50px);line-height:1.03;letter-spacing:-.025em;color:#f0ce85;margin:0 0 5px;font-style:italic}
+.opening-proclamation .proclamation-subtitle{font-size:clamp(20px,3vw,26px);font-weight:bold;line-height:1.16;margin:0 0 10px}
+.opening-proclamation p:last-child{margin:0;font-size:15px;line-height:1.5;color:#ebdfc8;max-width:540px}
+.proclamation-link{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:#dfb45d;color:#082331;border:1px solid #f0cf91;border-radius:5px;padding:13px 18px;min-height:48px;text-decoration:none;font:700 16px/1.3 Georgia,serif}
+.proclamation-link:hover{background:#efca83}
+@media(max-width:620px){.home-route .opening-proclamation{display:block;text-align:center;gap:0;margin:12px 12px 18px;padding:22px 20px}.opening-proclamation .proclamation-date{font-size:10px;letter-spacing:.07em}.proclamation-link{margin-top:17px;width:100%;max-width:280px}}
