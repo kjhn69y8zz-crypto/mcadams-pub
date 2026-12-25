@@ -8,14 +8,15 @@ const params = new URLSearchParams(location.search);
 const raw = params.get('invite') || '';
 const code = /^[a-f0-9]{48}$/.test(raw) ? raw : '';
 const office = params.get('office') === '1';
-const returnToLedger = params.get('return') === 'ledger';
+const returnTarget = params.get('return');
+const returnToLedger = ['ledger','standings'].includes(returnTarget);
 if(returnToLedger){
   $('ceremony').hidden=true;$('pageTitle').textContent='Member sign-in';$('loginTitle').textContent='Return to the Blarney Ledger';
   $('loginHelp').textContent='Use the same verified email or Google account you used to sign the Book. No new signature is required.';
-  $('returnHelp').hidden=false;$('dukeLoginLink').href='club.html?office=1&return=ledger';
+  $('returnHelp').hidden=false;$('dukeLoginLink').href='club.html?office=1&return='+returnTarget;
   $('signout').textContent='Sign out and switch account';
 }
-function goToLedger(){location.replace('blarney-ledger.html');}
+function goToLedger(){location.replace('blarney-ledger.html'+(returnTarget==='standings'?'#standings':''));}
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
 const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel','ownerLogin'];
@@ -25,7 +26,7 @@ let generation=0, stopMember, bookOpen=false, launchOpen=false, officeRoster=[],
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
 function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
-const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);if(returnToLedger)url.searchParams.set('return','ledger');return url.toString()};
+const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);if(returnToLedger)url.searchParams.set('return',returnTarget);return url.toString()};
 $('googleSignIn').onclick=async()=>{
   const button=$('googleSignIn');
   button.disabled=true;
@@ -164,4 +165,5 @@ if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
   show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
 }else observeAuth(session);
+
 
