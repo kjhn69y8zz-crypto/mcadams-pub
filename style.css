@@ -209,3 +209,5 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .living-signatures .founder-signature{font-size:clamp(25px,2.7vw,34px)}.living-signatures .founder-rank{font-size:13px}.register-empty{color:#92754b;font-style:italic;margin:auto 0;padding:35px 5px}
 .book-honor-editor form{display:grid;gap:12px}.book-honor-editor label{display:grid;gap:5px;font:600 14px system-ui}.book-honor-editor input{width:100%;font:16px system-ui;border:1px solid #b3965a;padding:10px;border-radius:5px;background:#fffaf0}.book-honor-editor button{justify-self:start;cursor:pointer}.book-honor-status{font:14px system-ui;margin:0}
 @media(max-width:650px){.living-book-toolbar{justify-content:center}.book-page-controls{width:100%;justify-content:center}.living-register-spread .book-page-frame{min-height:340px}}
+
+.conclave.approved .seals span{color:#163a31;background:#dfb45d;border-color:#f5dc96;box-shadow:0 0 0 2px #dfb45d30}
