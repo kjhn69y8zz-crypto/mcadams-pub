@@ -4,7 +4,7 @@ function seamusDemoPage() {
     submit: {
       label: 'Submit a game', title: 'Report your own game',
       fields: '',
-      prompt: '“Let’s have your own result, then. Tell me the game, who played, and the order in which they finished.”'
+      prompt: '“Let’s have your own result, then. Tell me the game, who played, and who won.”'
     },
     darts: {
       label: 'Pub game', title: 'A game of darts',
@@ -88,35 +88,50 @@ function seamusDemoPage() {
       '<div><label for="sd-date">Date played</label><input id="sd-date" type="date" required></div></div>'+
       '<div id="sd-custom-game" hidden><label for="sd-custom-name">Name of the game</label><input id="sd-custom-name" type="text" maxlength="60" placeholder="Enter game name"></div>'+
       '<label class="sd-check"><input type="checkbox" id="sd-own-ratified" checked> Treat this game as ratified for this practice run</label>'+
-      '<div class="sd-game-layout"><div><label for="sd-count">Number of players</label><select id="sd-count"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>'+
+      '<label for="sd-format">Game format</label><select id="sd-format"><option value="individual">Individual players</option><option value="doubles">Doubles · 2 vs 2</option></select>'+
+      '<div class="sd-game-layout"><div id="sd-count-wrap"><label for="sd-count">Number of players</label><select id="sd-count"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>'+
       '<div><label for="sd-score">Final score (optional)</label><input id="sd-score" type="text" maxlength="65" placeholder="e.g. 3–2 or 501–420"></div></div>'+
-      '<fieldset class="sd-finish-order"><legend>Finishing order</legend><p class="sd-small">List all players in order, with the winner first. Use nicknames or fictional names. This practice form uses a clear finishing order; ties are not supported yet.</p><div id="sd-players"></div></fieldset>'+
+      '<fieldset class="sd-finish-order"><legend id="sd-player-legend">Finishing order</legend><p class="sd-small" id="sd-player-help">List all players in order, with the winner first. Use nicknames or fictional names. This practice form uses a clear finishing order; ties are not supported yet.</p><div id="sd-players"></div></fieldset>'+
       '<label for="sd-reporter">Who is submitting the result?</label><select id="sd-reporter" required></select>'+
       '<label for="sd-notes">Anything Séamus should know? (optional)</label><textarea id="sd-notes" maxlength="250" rows="2" placeholder="e.g. Played best of three; finished at the pub"></textarea>';
     const today=new Date(),localDate=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
     $('#sd-date').max=localDate;$('#sd-date').value=localDate;
-    const count=$('#sd-count'),game=$('#sd-game'),reporter=$('#sd-reporter'),players=$('#sd-players');
+    const format=$('#sd-format'),count=$('#sd-count'),game=$('#sd-game'),reporter=$('#sd-reporter'),players=$('#sd-players');
     const ranks=['1st — Winner','2nd','3rd','4th','5th','6th','7th','8th'];
+    const doubles=()=>format.value==='doubles';
+    const memberLabels=['Winning team · player 1','Winning team · player 2','Other team · player 1','Other team · player 2'];
     const names=()=>[...players.querySelectorAll('input')].map(i=>i.value.trim());
     function refreshReporter() {
-      const previous=reporter.value||'1';
+      const previous=reporter.value||(doubles()?'2':'1');
       reporter.replaceChildren();
       names().forEach((name,i)=>{
         const option=document.createElement('option');option.value=String(i);
-        option.textContent=(name||ranks[i])+(i===0&&name?' (winner)':'');reporter.append(option);
+        option.textContent=doubles()?(name?name+(i<2?' (winning team)':' (other team)'):memberLabels[i]):(name||ranks[i])+(i===0&&name?' (winner)':'');reporter.append(option);
       });
-      reporter.value=Number(previous)<Number(count.value)?previous:'1';
+      reporter.value=Number(previous)<Number(count.value)?previous:(doubles()?'2':'1');
     }
     function refreshPlayers() {
       const previous=names();players.replaceChildren();
+      players.classList.toggle('sd-doubles',doubles());
+      let teamGroup=null;
       for(let i=0;i<Number(count.value);i++){
+        if(doubles()&&i%2===0){teamGroup=document.createElement('fieldset');teamGroup.className='sd-team '+(i===0?'sd-team-winner':'');const legend=document.createElement('legend');legend.textContent=i===0?'Winning team':'Other team';teamGroup.append(legend);players.append(teamGroup);}
         const row=document.createElement('div');row.className='sd-player-field';
-        const label=document.createElement('label');label.htmlFor='sd-name-'+i;label.textContent=ranks[i];
-        const input=document.createElement('input');input.id='sd-name-'+i;input.type='text';input.required=true;input.maxLength=45;input.autocomplete='off';input.placeholder=i===0?'Winner’s nickname':'Player '+(i+1)+' nickname';input.value=previous[i]||'';
-        row.append(label,input);players.append(row);
+        const label=document.createElement('label');label.htmlFor='sd-name-'+i;label.textContent=doubles()?'Player '+(i%2+1):ranks[i];
+        const input=document.createElement('input');input.id='sd-name-'+i;input.type='text';input.required=true;input.maxLength=45;input.autocomplete='off';input.placeholder=doubles()?'Teammate’s nickname':i===0?'Winner’s nickname':'Player '+(i+1)+' nickname';input.value=previous[i]||'';
+        row.append(label,input);(doubles()?teamGroup:players).append(row);
       }
       refreshReporter();
     }
+    let individualCount=count.value;
+    format.addEventListener('change',()=>{
+      if(doubles()){individualCount=count.value;count.value='4';}else count.value=individualCount;
+      count.disabled=doubles();$('#sd-count-wrap').hidden=doubles();
+      $('#sd-player-legend').textContent=doubles()?'Team result · 4 players':'Finishing order';
+      $('#sd-player-help').textContent=doubles()?'Enter both winning teammates and both opponents. Order within each team does not matter; use nicknames or fictional names.':'List all players in order, with the winner first. Use nicknames or fictional names. This practice form uses a clear finishing order; ties are not supported yet.';
+      $('#sd-score').placeholder=doubles()?'Winning team first, e.g. 21–15':'e.g. 3–2 or 501–420';
+      refreshPlayers();reporter.value=doubles()?'2':'1';
+    });
     refreshPlayers();count.addEventListener('change',refreshPlayers);
     players.addEventListener('input',refreshReporter);
     game.addEventListener('change',()=>{
@@ -129,21 +144,24 @@ function seamusDemoPage() {
   function submitPractice() {
     const game=$('#sd-game').value==='other'?$('#sd-custom-name').value.trim():$('#sd-game').value;
     const players=[...$('#sd-players').querySelectorAll('input')].map(i=>i.value.trim());
+    const doubles=$('#sd-format').value==='doubles';
+    const winning=name=>players.indexOf(name)<(doubles?2:1);
+    const resultText=doubles?'Winning team: '+players.slice(0,2).join(' & ')+' · Other team: '+players.slice(2).join(' & '):players.map((name,i)=>(i+1)+'. '+name).join(' · ');
     const reporter=Number($('#sd-reporter').value),date=$('#sd-date').value,score=$('#sd-score').value.trim(),notes=$('#sd-notes').value.trim();
     if(!game||!date||players.some(n=>!n)||new Set(players.map(n=>n.toLowerCase())).size!==players.length){
-      showVerdict({state:'refer',status:'More details needed',say:'“Every player needs a distinct name, and I need a game and date.”',rule:'Enter the game, date and a distinct nickname for every finishing place.'});return;
+      showVerdict({state:'refer',status:'More details needed',say:'“Every player needs a distinct name, and I need a game and date.”',rule:'Enter the game, date and a distinct nickname for every player.'});return;
     }
     if(!$('#sd-own-ratified').checked){
       showVerdict({state:'refer',status:'Referred to the Council',say:'“Enjoy the game by all means, but the Council must approve it before I can record a result.”',rule:'The draft rules require competitive games to be nominated and ratified before counting.'});return;
     }
-    if(reporter===0){
-      showVerdict({state:'pending',status:'Needs a non-winning reporter',say:'“I’m delighted for the winner, but let’s hear it from someone else first.”',rule:'For this draft practice workflow, a non-winning player reports the result, and another participant confirms it. Select a different reporter and resubmit.'});return;
+    if(reporter<(doubles?2:1)){
+      showVerdict({state:'pending',status:'Needs a non-winning reporter',say:'“I’m delighted for the winner, but let’s hear it from someone else first.”',rule:doubles?'For this draft practice workflow, a player on the other team reports the result, and another participant confirms it. Select one of the losing teammates and resubmit.':'For this draft practice workflow, a non-winning player reports the result, and another participant confirms it. Select a different reporter and resubmit.'});return;
     }
     showVerdict({state:'pending',status:'Submitted · awaiting confirmation',say:'“A good account from '+players[reporter]+'. Now, would someone else who played kindly confirm it?”',rule:'The result has been submitted only within this practice demo. No credits are recorded until another participant confirms.'});
     const box=document.createElement('div');box.className='sd-confirm-box';
     const summary=document.createElement('div');summary.className='sd-report-summary';
-    const title=document.createElement('strong');title.textContent=game+' · '+date;
-    const placement=document.createElement('p');placement.textContent=players.map((name,i)=>(i+1)+'. '+name).join(' · ');
+    const title=document.createElement('strong');title.textContent=game+(doubles?' · Doubles':'')+' · '+date;
+    const placement=document.createElement('p');placement.textContent=resultText;
     summary.append(title,placement);
     if(score){const p=document.createElement('p');p.textContent='Score: '+score;summary.append(p);}
     if(notes){const p=document.createElement('p');p.textContent='Notes: '+notes;summary.append(p);}
@@ -156,9 +174,9 @@ function seamusDemoPage() {
     actions.append(confirm,dispute);box.append(summary,lab,select,actions);verdict.append(box);
     confirm.addEventListener('click',()=>{
       const confirmer=players[Number(select.value)];
-      const percent=players.map((name,i)=>name+' '+Math.round(100*(players.length-1-i)/(players.length-1))+'%').join(' · ');
-      const key='practice:'+JSON.stringify([game.toLowerCase(),date,players.map(n=>n.toLowerCase()).sort(),score]);
-      showVerdict({state:'accepted',status:'Confirmed · entered in practice ledger',say:'“'+players[reporter]+' reported it and '+confirmer+' has confirmed it. Into the book it goes!”',rule:'Draft example: '+percent+'. Each qualifying participant can receive participation credit; official Cup calculations and ties await ratification. This ranking is only an illustration.',key,record:{title:game+' · '+date,details:players.map((name,i)=>(i+1)+'. '+name).join(' · ')+(score?' · Score: '+score:'')+' · Reported by '+players[reporter]+' · Confirmed by '+confirmer,credit:players[0]+' wins'}});
+      const percent=players.map((name,i)=>name+' '+(doubles?(winning(name)?100:0):Math.round(100*(players.length-1-i)/(players.length-1)))+'%').join(' · ');
+      const key='practice:'+JSON.stringify([game.toLowerCase(),date,doubles?'doubles':'individual',doubles?[players.slice(0,2).map(n=>n.toLowerCase()).sort(),players.slice(2).map(n=>n.toLowerCase()).sort()].sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))):players.map(n=>n.toLowerCase()).sort(),score]);
+      showVerdict({state:'accepted',status:'Confirmed · entered in practice ledger',say:'“'+players[reporter]+' reported it and '+confirmer+' has confirmed it. Into the book it goes!”',rule:'Draft example: '+percent+'. '+(doubles?'Both winning teammates earn a win; both opponents earn a loss. ':'')+'Each qualifying participant can receive participation credit; official Cup calculations and ties await ratification. This ranking is only an illustration.',key,record:{title:game+(doubles?' · Doubles':'')+' · '+date,details:resultText+(score?' · Score: '+score:'')+' · Reported by '+players[reporter]+' · Confirmed by '+confirmer,credit:doubles?players.slice(0,2).join(' & ')+' win':players[0]+' wins'}});
     });
     dispute.addEventListener('click',()=>showVerdict({state:'refer',status:'Disputed · no entry recorded',say:'“Well now! It seems we have two accounts of the same game. No ink until we agree.”',rule:'A disputed game is not automatically counted. In this preview, revise the result and submit again, or refer it to the Council.'}));
   }
