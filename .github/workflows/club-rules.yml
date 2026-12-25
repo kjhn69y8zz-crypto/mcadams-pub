@@ -1,7 +1,8 @@
 name: Test private club rules
 on:
   push:
-    branches: [private-club-membership]
+    branches: [private-club-membership, main]
+    paths: [firestore.rules, club.js, '.github/workflows/club-rules.yml']
   pull_request:
     paths: [firestore.rules, club.js, '.github/workflows/club-rules.yml']
 permissions:
@@ -104,6 +105,38 @@ jobs:
               }
             });
             const third=env.authenticatedContext('third',{email:'third@example.com',email_verified:true}).firestore();
+
+            // Private living register: exact name/date projection, no emails, no forged signatures.
+            const register=(db,id)=>ref(db,'bookRegister',id);
+            const guestSig={name:'Test Member',joinedAt:m.data().joinedAt};
+            await deny(setDoc(register(anon,'guest'),guestSig));
+            await deny(setDoc(register(unverified,'guest'),guestSig));
+            await deny(setDoc(register(guest,'other'),guestSig));
+            await deny(setDoc(register(guest,'guest'),{...guestSig,email:'guest@example.com'}));
+            await deny(setDoc(register(guest,'guest'),{...guestSig,name:'Forged Name'}));
+            await deny(setDoc(register(guest,'guest'),{...guestSig,joinedAt:Timestamp.fromMillis(0)}));
+            await ok(setDoc(register(guest,'guest'),guestSig));
+            await ok(getDocs(collection(guest,'bookRegister')));
+            await deny(getDocs(collection(anon,'bookRegister')));
+            const outside=env.authenticatedContext('outsider',{email:'out@example.com',email_verified:true}).firestore();
+            await deny(getDocs(collection(outside,'bookRegister')));
+            const otherDoc=await getDoc(mem(owner,'other'));
+            await ok(setDoc(register(owner,'other'),{name:'Other Member',joinedAt:otherDoc.data().joinedAt}));
+            await ok(getDoc(register(guest,'other')));
+            const honor=(db)=>ref(db,'bookHonors','first');
+            const honorData=()=>({season:2027,award:'Blarney Cup champion',recipient:'Test Member',recordedAt:serverTimestamp()});
+            await deny(setDoc(honor(guest),honorData()));
+            await deny(setDoc(honor(owner),{...honorData(),email:'guest@example.com'}));
+            await ok(setDoc(honor(owner),honorData()));
+            await ok(getDoc(honor(guest)));
+            await deny(getDoc(honor(anon)));
+            await deny(getDoc(honor(outside)));
+            await ok(updateDoc(mem(owner,'guest'),{status:'suspended',statusChangedAt:serverTimestamp()}));
+            await deny(getDocs(collection(guest,'bookRegister')));
+            await deny(getDocs(collection(guest,'bookHonors')));
+            await deny(setDoc(register(guest,'guest'),guestSig));
+            await ok(updateDoc(mem(owner,'guest'),{status:'active',statusChangedAt:serverTimestamp()}));
+            console.log('PASS: private chronological register and ceremonial honors, no email exposure or forged signatures.');
             const roster=(db,id)=>ref(db,'ledgerRoster',id);
             await ok(setDoc(roster(guest,'guest'),{name:'Test Member'}));
             await ok(setDoc(roster(other,'other'),{name:'Other Member'}));
