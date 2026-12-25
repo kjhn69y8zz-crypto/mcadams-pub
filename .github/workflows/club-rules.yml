@@ -187,6 +187,25 @@ jobs:
             const sid='b'.repeat(64),social=()=>({...data(),type:'social',title:'Game night',variant:'',score:'',places:{},organizers:['guest'],hosts:['other']});
             await deny(setDoc(entry(guest,sid),{...social(),hosts:['third']}));
             await ok(setDoc(entry(guest,sid),social()));
+            const timed=(kind='fitness')=>({...data(),type:kind,title:kind==='fitness'?'Walk':'Hike',variant:'',score:'',places:{},organizers:[],hosts:[],minutes:40});
+            const fitid='c'.repeat(64),advId='d'.repeat(64),badId='e'.repeat(64);
+            await deny(setDoc(entry(anon,fitid),timed()));
+            await deny(setDoc(entry(third,fitid),{...timed(),authorUid:'third'}));
+            await deny(setDoc(entry(guest,badId),{...timed(),minutes:0}));
+            await deny(setDoc(entry(guest,badId),{...timed(),minutes:1441}));
+            await deny(setDoc(entry(guest,badId),{...timed(),minutes:20.5}));
+            await deny(setDoc(entry(guest,badId),{...timed(),organizers:['guest']}));
+            await deny(setDoc(entry(guest,badId),{...timed(),places:{guest:1,other:2}}));
+            await deny(setDoc(entry(guest,badId),{...data(),minutes:40}));
+            await ok(setDoc(entry(guest,fitid),{...timed(),participantUids:['guest'],participantNames:['Test Member']}));
+            await deny(getDoc(entry(other,fitid)));
+            await ok(setDoc(entry(guest,advId),timed('adventure')));
+            await ok(getDoc(entry(other,advId)));
+            await deny(updateDoc(entry(guest,fitid),{status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
+            await ok(updateDoc(entry(owner,fitid),{status:'approved',ruling:'Accepted',reviewedAt:serverTimestamp()}));
+            await deny(updateDoc(entry(owner,fitid),{minutes:120,status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
+            console.log('PASS: solo and shared activities, bounded duration, private records and Duke-only review.');
+
             await deny(setDoc(entry(other,sid),{...social(),authorUid:'other'}));
             await ok(setDoc(ref(guest,'ledgerPreferences','guest'),{emailOptIn:true,updatedAt:serverTimestamp()}));
             await deny(getDoc(ref(other,'ledgerPreferences','guest')));
@@ -199,3 +218,4 @@ jobs:
           } finally {await env.cleanup();}
           EOF
           npx firebase emulators:exec --only firestore --project demo-mcadams-pub --config firebase.test.json 'node club-rules-test.mjs'
+
