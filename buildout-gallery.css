@@ -1,0 +1,12 @@
+/* Full, uncropped brochure illustrations within the journal. */
+.buildout-page { max-width: 1100px }
+.buildout-gallery { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.15rem; margin: 1.2rem 0 1.8rem }
+.buildout-gallery .buildout-figure { grid-column: 1/-1; margin: 0; padding: 0; border: 1px solid rgba(171,145,94,.5); border-radius: 12px; overflow: hidden; background: rgba(8,35,49,.2) }
+.buildout-gallery .buildout-portrait { grid-column: auto }
+.buildout-gallery .buildout-figure a { display: block; line-height: 0 }
+.buildout-gallery .buildout-figure img { display: block; width: 100%; height: auto; max-height: none; object-fit: contain; border-radius: 0; margin: 0 }
+.buildout-gallery figcaption { padding: .9rem 1rem 1.05rem; text-align: left; line-height: 1.4; font-size: .95rem }
+.buildout-gallery figcaption strong { display: block; margin: 0 0 .2rem; font-size: 1.08rem }
+.buildout-gallery figcaption span { display: block; opacity: .88 }
+.buildout-brochure { font-size: .9rem }
+@media(max-width: 620px) { .buildout-gallery { grid-template-columns: minmax(0,1fr); gap: 1rem } .buildout-gallery .buildout-portrait { grid-column: 1/-1 } }
