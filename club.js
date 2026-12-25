@@ -11,7 +11,9 @@ const office = params.get('office') === '1';
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
 const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel','ownerLogin'];
-let generation=0, stopMember, bookOpen=false, officeRoster=[], latestInvitation=null;
+const launchDeadline=Date.parse('2027-01-01T05:00:00Z');
+const isLaunchOpen=s=>s?.bookOpen===true && (s.openSignupUntil?.toMillis()||0)>Date.now();
+let generation=0, stopMember, bookOpen=false, launchOpen=false, officeRoster=[], latestInvitation=null;
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
 function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
@@ -50,10 +52,19 @@ setBusy($('ownerForm'),async()=>{await login(cleanEmail($('ownerEmail').value),$
 $('signout').onclick=async()=>{await logout(); status('Signed out.')};
 setBusy($('joinForm'),async()=>{
   const user=auth.currentUser;
-  if(!user?.emailVerified||!code||!$('honor').checked)return;
+  if(!user?.emailVerified||!$('honor').checked)return;
   const name=$('name').value.trim();
   if(name.length<2||name.length>80)throw Error('Invalid name');
-  const inv=ref('invitations',code), member=ref('members',user.uid);
+  const member=ref('members',user.uid);
+  if(!code){
+    await runTransaction(db,async tx=>{
+      const [m,s]=await Promise.all([tx.get(member),tx.get(settings)]);
+      if(m.exists()||!isLaunchOpen(s.data()))throw Error('Open registration ended');
+      tx.set(member,{name,email:user.email,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:'christmas-open',physicalSigned:false});
+    });
+    await session(user);return;
+  }
+  const inv=ref('invitations',code);
   await runTransaction(db,async tx=>{
     const [i,m,s]=await Promise.all([tx.get(inv),tx.get(member),tx.get(settings)]);
     if(m.exists()||!s.data()?.bookOpen||i.data()?.state!=='open'||i.data()?.email!==user.email||i.data()?.expiresAt?.toMillis()<=Date.now())throw Error('Invalid invitation');
@@ -65,7 +76,7 @@ setBusy($('joinForm'),async()=>{
 async function session(user){
   const n=++generation;
   stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;
-  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':'An invitation is required to join.');return}
+  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':'Sign in to join during open registration or return as a member.');return}
   if(isOwner(user)){show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
   try{
@@ -79,7 +90,12 @@ async function session(user){
         else{show();status('This membership is not currently active. Contact the Publican.')}
       },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
     }
-    if(!code){status('No active membership found. Ask the Publican for a personal invitation.');return}
+    if(!code){
+      const s=await getDoc(settings);if(n!==generation)return;
+      if(isLaunchOpen(s.data())){show('joinPanel');status('Christmas open registration is available. Sign the Book to join.');}
+      else status('No active membership found. Ask the Publican for a personal invitation.');
+      return;
+    }
     const [i,s]=await Promise.all([getDoc(ref('invitations',code)),getDoc(settings)]);if(n!==generation)return;
     const d=i.data();
     if(s.data()?.bookOpen&&d?.email===user.email&&d.state==='open'&&d.expiresAt.toMillis()>Date.now()){
@@ -96,11 +112,14 @@ function row(parent, line, actions=[]){
 async function drawOffice(){
   if(!isOwner(auth.currentUser))throw Error('Owner required');
   const [s,invitations,members]=await Promise.all([getDoc(settings),getDocs(collection(db,'invitations')),getDocs(collection(db,'members'))]);
-  bookOpen=s.data()?.bookOpen===true;
+  bookOpen=s.data()?.bookOpen===true;launchOpen=isLaunchOpen(s.data());
   // Maintain a names-only projection for active signed members, without exposing membership emails.
   try{const active=new Map(members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>[m.id,m.data().name]));active.set(auth.currentUser.uid,'Ignatius McAdams IV');const directory=await getDocs(collection(db,'ledgerRoster'));let batch=writeBatch(db),n=0;async function flush(){if(n){await batch.commit();batch=writeBatch(db);n=0}}for(const [uid,name] of active){if(directory.docs.find(x=>x.id===uid)?.data().name===name)continue;batch.set(ref('ledgerRoster',uid),{name});if(++n>=400)await flush()}for(const snap of directory.docs)if(!active.has(snap.id)){batch.delete(snap.ref);if(++n>=400)await flush()}await flush()}catch{}
   officeRoster=members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>m.data().name).sort((a,b)=>a.localeCompare(b));
-  $('bookStatus').textContent=bookOpen?'The Book is open to invited guests.':'The Book is closed to new members.';
+  $('bookStatus').textContent=launchOpen?'Christmas registration is open to all verified guests until New Year’s Day (Eastern time).':bookOpen?'The Book is open to personally invited guests.':'The Book is closed to new members.';
+  $('launchToggle').textContent=launchOpen?'End open registration (keep personal invitations)':'Enable Christmas open registration';
+  $('launchToggle').disabled=!launchOpen&&Date.now()>=launchDeadline;
+  $('launchLink').hidden=!launchOpen;
   $('bookToggle').textContent=bookOpen?'Close the Book':'Open the Book';
   $('invites').replaceChildren();$('members').replaceChildren();
   for(const i of invitations.docs){const d=i.data(),expired=d.expiresAt.toMillis()<=Date.now();row($('invites'),d.email+' · '+(expired&&d.state==='open'?'expired':d.state),d.state==='open'?[['Revoke invitation',()=>updateDoc(i.ref,{state:'revoked'})]]:[])}
@@ -110,6 +129,17 @@ async function drawOffice(){
     row($('members'),d.name+' · '+d.status+' · '+(d.physicalSigned?'physical signature recorded':'digital signature'),actions);
   }
 }
+$('launchToggle').onclick=async()=>{
+  if(!isOwner(auth.currentUser))return;
+  try{
+    if(launchOpen)await setDoc(settings,{bookOpen:true,updatedAt:serverTimestamp()});
+    else{
+      if(Date.now()>=launchDeadline)throw Error('Launch ended');
+      await setDoc(settings,{bookOpen:true,openSignupUntil:Timestamp.fromMillis(launchDeadline),updatedAt:serverTimestamp()});
+    }
+    await drawOffice();
+  }catch{status('Unable to change open registration.')}
+};
 $('bookToggle').onclick=async()=>{try{await setDoc(settings,{bookOpen:!bookOpen,updatedAt:serverTimestamp()});await drawOffice()}catch{status('Unable to change the Book’s status.')}};
 setBusy($('inviteForm'),async()=>{
   if(!bookOpen)throw Error('Book closed');

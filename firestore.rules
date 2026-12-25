@@ -16,6 +16,10 @@ service cloud.firestore {
     function openBook() {
       return get(/databases/$(database)/documents/club/settings).data.bookOpen == true;
     }
+    function openSignup() {
+      let s = get(/databases/$(database)/documents/club/settings).data;
+      return s.bookOpen == true && s.get('openSignupUntil', timestamp.date(1970, 1, 1)) > request.time;
+    }
     function validInvite(code) {
       let i = get(invitePath(code)).data;
       return verified() && openBook() && i.email == request.auth.token.email
@@ -42,10 +46,15 @@ service cloud.firestore {
     match /club/settings {
       allow get: if owner() || verified();
       allow create, update: if owner()
-        && request.resource.data.keys().hasOnly(['bookOpen','updatedAt'])
+        && request.resource.data.keys().hasOnly(['bookOpen','updatedAt','openSignupUntil'])
         && request.resource.data.keys().hasAll(['bookOpen','updatedAt'])
         && request.resource.data.bookOpen is bool
-        && request.resource.data.updatedAt == request.time;
+        && request.resource.data.updatedAt == request.time
+        && (!('openSignupUntil' in request.resource.data)
+          || (request.resource.data.bookOpen == true
+            && request.resource.data.openSignupUntil is timestamp
+            && request.resource.data.openSignupUntil > request.time
+            && request.resource.data.openSignupUntil <= request.time + duration.value(7,'d')));
     }
     match /invitations/{code} {
       allow get: if owner() || (verified() && resource.data.email == request.auth.token.email);
@@ -83,9 +92,11 @@ service cloud.firestore {
         && request.resource.data.joinedAt == request.time
         && request.resource.data.physicalSigned == false
         && request.resource.data.inviteCode is string
-        && validInvite(request.resource.data.inviteCode)
-        && getAfter(invitePath(request.resource.data.inviteCode)).data.state == 'used'
-        && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == uid;
+        && ((request.resource.data.inviteCode == 'christmas-open' && openSignup())
+          || (request.resource.data.inviteCode.matches('^[a-f0-9]{48}$')
+            && validInvite(request.resource.data.inviteCode)
+            && getAfter(invitePath(request.resource.data.inviteCode)).data.state == 'used'
+            && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == uid));
       // Owner may record ceremonies or suspend access. Permanent expulsion
       // requires a future Council voting workflow, not a unilateral delete.
       allow update: if owner() && (
