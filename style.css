@@ -242,3 +242,9 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 #installHelp li{margin:4px 0}
 #installHelp #closeHelp{width:100%;min-height:44px;margin-top:6px}
 @media(max-width:620px){.home-route .install-promo{display:grid;grid-template-columns:46px minmax(0,1fr);margin:0 12px 18px;padding:14px;gap:10px}.install-promo img{width:46px;height:46px}.install-promo button{grid-column:1/-1;width:100%;margin:0}.install{font-size:12px;padding:9px 10px}}
+
+.opening-proclamation .proclamation-family{font-size:14px;line-height:1.45;margin:10px 0 0;color:#f7e8c7}
+.opening-proclamation .proclamation-copy>p:not([class]){margin:0;font-size:15px;line-height:1.5;color:#ebdfc8}
+.family-policy{background:#e8eddc;border:1px solid #b6c1a3;border-left:4px solid #426353;border-radius:6px;padding:18px;margin:18px 0;color:var(--ink)}
+.family-policy h3{margin:0 0 8px}
+.family-policy p{margin:0}
