@@ -96,6 +96,81 @@ service cloud.firestore {
           && request.resource.data.status in ['active','suspended']
           && request.resource.data.statusChangedAt == request.time));
     }
+    // Private submissions; public stories are a separate, explicitly approved copy.
+    function clubSubmitter() { return owner() || activeMember(); }
+    function validByline(byline) {
+      return byline == 'Anonymous member' || (owner() && byline == 'The Duke of Blarney')
+        || (!owner() && byline == get(memberPath(request.auth.uid)).data.name);
+    }
+    function talePath(id) { return /databases/$(database)/documents/taleSubmissions/$(id); }
+    function publishedPath(id) { return /databases/$(database)/documents/talesPublished/$(id); }
+    function bounded(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    match /taleSubmissions/{id} {
+      allow read: if owner() || (activeMember() && resource.data.authorUid == request.auth.uid);
+      allow create: if clubSubmitter()
+        && request.resource.data.keys().hasOnly(['authorUid','byline','title','story','category','context','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','byline','title','story','category','context','consent','status','createdAt'])
+        && request.resource.data.authorUid == request.auth.uid
+        && validByline(request.resource.data.byline)
+        && bounded(request.resource.data.title, 3, 120)
+        && bounded(request.resource.data.story, 10, 6000)
+        && bounded(request.resource.data.context, 0, 500)
+        && request.resource.data.category in ['Tall tale','Hilarious story','Either']
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','response'])
+        && request.resource.data.reviewedAt == request.time
+        && bounded(request.resource.data.response, 0, 1000)
+        && (
+          (resource.data.status == 'pending' && request.resource.data.status == 'approved'
+            && existsAfter(publishedPath(id)))
+          || (resource.data.status == 'pending' && request.resource.data.status in ['declined','revision requested']
+            && !existsAfter(publishedPath(id)))
+          || (resource.data.status == 'approved' && request.resource.data.status == 'withdrawn'
+            && !existsAfter(publishedPath(id)))
+        );
+    }
+    match /talesPublished/{id} {
+      allow read: if true;
+      allow create: if owner()
+        && getAfter(talePath(id)).data.status == 'approved'
+        && getAfter(talePath(id)).data.consent == true
+        && getAfter(talePath(id)).data.reviewedAt == request.time
+        && request.resource.data.keys().hasOnly(['byline','title','story','category','publishedAt'])
+        && request.resource.data.keys().hasAll(['byline','title','story','category','publishedAt'])
+        && request.resource.data.byline == getAfter(talePath(id)).data.byline
+        && request.resource.data.title == getAfter(talePath(id)).data.title
+        && request.resource.data.story == getAfter(talePath(id)).data.story
+        && request.resource.data.category == getAfter(talePath(id)).data.category
+        && request.resource.data.publishedAt == request.time;
+      allow delete: if owner()
+        && getAfter(talePath(id)).data.status == 'withdrawn'
+        && getAfter(talePath(id)).data.reviewedAt == request.time;
+    }
+    match /dukePetitions/{id} {
+      allow read: if owner() || (activeMember() && resource.data.authorUid == request.auth.uid);
+      allow create: if clubSubmitter()
+        && request.resource.data.keys().hasOnly(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt'])
+        && request.resource.data.authorUid == request.auth.uid
+        && validByline(request.resource.data.authorName) && request.resource.data.authorName != 'Anonymous member'
+        && request.resource.data.type in ['Rule review','Score or result review','Anomaly / suspected loophole','Fairness or conduct concern','Other']
+        && bounded(request.resource.data.title, 3, 120)
+        && bounded(request.resource.data.details, 10, 6000)
+        && bounded(request.resource.data.reference, 0, 500)
+        && bounded(request.resource.data.proposed, 0, 1500)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','response'])
+        && request.resource.data.status in ['in review','resolved','declined']
+        && request.resource.data.reviewedAt == request.time
+        && bounded(request.resource.data.response, 0, 1000);
+    }
     match /memberContent/{id} {
       allow read: if owner() || activeMember();
       allow write: if owner();
