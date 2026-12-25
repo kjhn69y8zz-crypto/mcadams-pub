@@ -265,8 +265,8 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 
 
 /* First-step membership invitation. */
-.home-book-entry{display:none}
-.home-route .home-book-entry{display:flex;margin:14px 16px 2px}
+.book-entry.home-book-entry{display:none}
+.home-route .book-entry.home-book-entry{display:flex;margin:14px 16px 2px}
 .book-entry{display:flex;align-items:center;gap:18px;padding:18px;background:#173c32;color:#fff2d5;border:2px solid #d4ae60;border-radius:8px;box-shadow:0 4px 12px #0002}
 .book-entry img{width:126px;height:108px;object-fit:cover;border:1px solid #b69a65;border-radius:5px;flex-shrink:0}
 .book-entry-copy{flex:1;min-width:0}.book-entry-copy h2,.book-entry-copy h3{font-size:clamp(23px,4.5vw,32px);line-height:1.15;color:#fff2d5;margin:0 0 6px}.book-entry-copy p{margin:0 0 12px;font-size:16px;line-height:1.45;color:#f0e5cd}
