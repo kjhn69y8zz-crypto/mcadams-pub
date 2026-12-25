@@ -9,9 +9,20 @@ const ref=(col,id)=>doc(db,col,id);
 const size=5;
 export function mountRegister(root,founders){
  const founding=root.querySelector('#book-founding-spread'),living=root.querySelector('#book-living-spread'),note=root.querySelector('#book-access-note'),prev=root.querySelector('#book-prev'),next=root.querySelector('#book-next'),number=root.querySelector('#book-page-number'),editor=root.querySelector('#book-honor-editor');
+ const access=root.closest('article').querySelector('#book-member-access');
  const founderNames=new Set(founders.map(normalize));
  let authorized=false,owner=false,ready=false,regReady=false,honorReady=false,entries=[],honors=[],view={kind:'founding',index:0},epoch=0,unsubMember,unsubReg,unsubHonors,lastUser;
- const authLink=()=>{const a=el('a','book-sign-in-link','Sign in to turn the pages →');a.href='club.html';return a};
+ const authLink=()=>{const a=el('a','book-sign-in-link','Member sign-in →');a.href='club.html?return=book';return a};
+ function showAccess(state){
+   if(!access)return;
+   const title=el('h3','','Member access'),message=el('p'),link=authLink();link.className='pill';
+   if(state==='member'){title.textContent='Your name is already in the Book';message.textContent='You are signed in. Open the Book and turn its pages — no new signature is needed.';access.replaceChildren(title,message);return}
+   if(state==='checking'){message.textContent='Checking your sign-in and membership…';access.replaceChildren(title,message);return}
+   if(state==='guest'){message.textContent='Already a member? Sign in with your original account to read the private pages.';const join=el('a','book-sign-in-link','New member? Join the club →');join.href='club.html?join=1';const more=el('p');more.append(join);access.replaceChildren(title,message,link,more);return}
+   message.textContent=state==='error'?'Your membership could not be checked. Try signing in again or reload the page.':'This account does not have verified active membership. If you already signed the Book, use your original account or contact the Publican.';
+   link.textContent='Check or switch your account →';access.replaceChildren(title,message,link);
+ }
+ showAccess('checking');
  const spreads=(items)=>Math.max(1,Math.ceil(items.length/(size*2)));
  const allSpreads=()=>[{kind:'founding',index:0},...Array.from({length:spreads(entries)},(_,index)=>({kind:'register',index})),...Array.from({length:spreads(honors)},(_,index)=>({kind:'honors',index}))];
  const indexOfView=items=>Math.max(0,items.findIndex(p=>p.kind===view.kind&&p.index===view.index));
@@ -49,9 +60,9 @@ export function mountRegister(root,founders){
  prev.onclick=()=>turn(-1);next.onclick=()=>turn(1);
  function stop(){unsubReg?.();unsubHonors?.();unsubReg=null;unsubHonors=null;authorized=false;owner=false;ready=false;regReady=false;honorReady=false;entries=[];honors=[];view={kind:'founding',index:0};editor.replaceChildren();render()}
  function unlock(user,isDuke){
-   if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the private pages…';
+   if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the private pages…';showAccess('member');
    const update=()=>{if(token!==epoch||!root.isConnected)return;ready=regReady&&honorReady;if(ready){note.textContent='Private register · signed members only';render()}};
-   const fail=()=>{if(token!==epoch)return;stop();note.textContent='The private pages are not available. Please sign in again or try later.';note.append(' ',authLink());};
+   const fail=()=>{if(token!==epoch)return;stop();showAccess('error');note.textContent='The private pages are not available. Please sign in again or try later.';note.append(' ',authLink());};
    unsubReg=onSnapshot(collection(db,'bookRegister'),snap=>{if(token!==epoch)return;entries=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(d=>d.name&&d.joinedAt&&!founderNames.has(normalize(d.name))).sort((a,b)=>stamp(a.joinedAt)-stamp(b.joinedAt)||a.uid.localeCompare(b.uid));regReady=true;update()},fail);
    unsubHonors=onSnapshot(collection(db,'bookHonors'),snap=>{if(token!==epoch)return;honors=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.season-b.season||stamp(a.recordedAt)-stamp(b.recordedAt)||a.id.localeCompare(b.id));honorReady=true;update()},fail);
    if(isDuke)backfill().catch(()=>{});
@@ -63,14 +74,15 @@ export function mountRegister(root,founders){
  }
  const stopAuth=observeAuth(user=>{
    ++epoch;unsubMember?.();unsubMember=null;stop();lastUser=user;
-   if(!user){note.replaceChildren('The founding pages are public. ',authLink());return}
+   if(!user){showAccess('guest');note.replaceChildren('The founding pages are public. ',authLink());return}
    if(isOwner(user)){unlock(user,true);return}
-   if(!user.emailVerified){note.replaceChildren('Verified, signed membership is required. ',authLink());return}
-   const token=epoch;
+   if(!user.emailVerified){showAccess('unverified');note.replaceChildren('Verified, signed membership is required. ',authLink());return}
+   const token=epoch;showAccess('checking');
    unsubMember=onSnapshot(ref('members',user.uid),snap=>{if(token!==epoch)return;const m=snap.data();if(m?.status==='active'&&m.accepted===true&&m.email===user.email){
      unlock(user,false);if(m.joinedAt)setDoc(ref('bookRegister',user.uid),{name:m.name,joinedAt:m.joinedAt}).catch(()=>{});
-   }else{stop();note.replaceChildren('Only active signed members can view later pages. ',authLink())}},()=>{if(token!==epoch)return;stop();note.replaceChildren('Unable to verify signed membership. ',authLink())});
+   }else{stop();showAccess('unverified');note.replaceChildren('Only active signed members can view later pages. ',authLink())}},()=>{if(token!==epoch)return;stop();showAccess('error');note.replaceChildren('Unable to verify signed membership. ',authLink())});
  });
  const disconnect=new MutationObserver(()=>{if(!root.isConnected){++epoch;stopAuth();unsubMember?.();unsubReg?.();unsubHonors?.();disconnect.disconnect()}});disconnect.observe(document.body,{childList:true,subtree:true});
  render();
 }
+
