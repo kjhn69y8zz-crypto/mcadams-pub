@@ -123,14 +123,16 @@ $('report').onsubmit=async e=>{
 };
 $('savePreference').onclick=async()=>{try{await setDoc(ref('ledgerPreferences',user.uid),{emailOptIn:$('emailOptIn').checked,updatedAt:serverTimestamp()});$('prefStatus').textContent=$('emailOptIn').checked?'Email opt-in saved. Delivery will begin only after a mail service is enabled. Private in-app notifications are active.':'Email opt-in disabled. Private in-app notifications remain active.'}catch{$('prefStatus').textContent='Could not save your preference.'}};
 $('signout').onclick=()=>logout();
+$('retryLedger').onclick=()=>location.reload();
 observeAuth(async u=>{
- const version=++sessionVersion;for(const stop of stops)stop();stops=[];user=u;owner=!!u&&isOwner(u);my=[];all=[];roster=new Map();$('people').replaceChildren();$('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;
+ const version=++sessionVersion;for(const stop of stops)stop();stops=[];user=u;owner=!!u&&isOwner(u);my=[];all=[];roster=new Map();$('people').replaceChildren();$('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';
  if(!u){$('signin').hidden=false;status('Sign in to access your ledger.');return}
  try{
- if(!owner){const membership=await getDoc(ref('members',u.uid)),d=membership.data();if(!u.emailVerified||d?.status!=='active'||d.email!==u.email){$('signin').hidden=false;status('Active signed membership required.');return}await setDoc(ref('ledgerRoster',u.uid),{name:d.name})}
+ if(!owner){const membership=await getDoc(ref('members',u.uid)),d=membership.data();if(!u.emailVerified||d?.status!=='active'||d.email!==u.email){$('signin').hidden=false;status('This account could not be verified as an active member.');$('signinHelp').textContent='If you already signed the Book, use Returning member sign-in to switch to the same email or Google account you originally used. Do not sign again.';return}await setDoc(ref('ledgerRoster',u.uid),{name:d.name})}
  if(version!==sessionVersion)return;
  await refreshRoster();const pref=await getDoc(ref('ledgerPreferences',u.uid));if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;
  $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;status(owner?'Welcome, Your Grace.':'Welcome to your private Blarney Ledger.');listen();
- }catch(err){status('The secure shared ledger could not be reached. Please sign in again or contact the Duke.');$('signin').hidden=false}
+ }catch(err){status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
 });
+
 

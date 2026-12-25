@@ -8,6 +8,14 @@ const params = new URLSearchParams(location.search);
 const raw = params.get('invite') || '';
 const code = /^[a-f0-9]{48}$/.test(raw) ? raw : '';
 const office = params.get('office') === '1';
+const returnToLedger = params.get('return') === 'ledger';
+if(returnToLedger){
+  $('ceremony').hidden=true;$('pageTitle').textContent='Member sign-in';$('loginTitle').textContent='Return to the Blarney Ledger';
+  $('loginHelp').textContent='Use the same verified email or Google account you used to sign the Book. No new signature is required.';
+  $('returnHelp').hidden=false;$('dukeLoginLink').href='club.html?office=1&return=ledger';
+  $('signout').textContent='Sign out and switch account';
+}
+function goToLedger(){location.replace('blarney-ledger.html');}
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
 const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel','ownerLogin'];
@@ -17,7 +25,7 @@ let generation=0, stopMember, bookOpen=false, launchOpen=false, officeRoster=[],
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
 function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
-const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);return url.toString()};
+const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);if(returnToLedger)url.searchParams.set('return','ledger');return url.toString()};
 $('googleSignIn').onclick=async()=>{
   const button=$('googleSignIn');
   button.disabled=true;
@@ -76,8 +84,8 @@ setBusy($('joinForm'),async()=>{
 async function session(user){
   const n=++generation;
   stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;
-  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':'Sign in to join during open registration or return as a member.');return}
-  if(isOwner(user)){show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
+  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':returnToLedger?'Sign in with your existing membership account.':'Sign in to join during open registration or return as a member.');return}
+  if(isOwner(user)){if(returnToLedger){goToLedger();return}show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
   try{
     const member=ref('members',user.uid);
@@ -86,10 +94,11 @@ async function session(user){
       stopMember=onSnapshot(member,s=>{
         if(n!==generation)return;
         const d=s.data();
-        if(d?.status==='active'&&d.email===user.email){show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{});if(d.joinedAt)setDoc(ref('bookRegister',user.uid),{name:d.name,joinedAt:d.joinedAt}).catch(()=>{})}
+        if(d?.status==='active'&&d.email===user.email){if(returnToLedger){goToLedger();return}show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{});if(d.joinedAt)setDoc(ref('bookRegister',user.uid),{name:d.name,joinedAt:d.joinedAt}).catch(()=>{})}
         else{show();status('This membership is not currently active. Contact the Publican.')}
       },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
     }
+    if(returnToLedger){status('No existing membership was found for this account. If you already signed the Book, sign out and use your original email or Google account. Contact the Publican if you need help.');return}
     if(!code){
       const s=await getDoc(settings);if(n!==generation)return;
       if(isLaunchOpen(s.data())){show('joinPanel');status('Christmas open registration is available. Sign the Book to join.');}
@@ -155,3 +164,4 @@ if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
   show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
 }else observeAuth(session);
+
