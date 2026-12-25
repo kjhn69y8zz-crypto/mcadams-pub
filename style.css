@@ -248,3 +248,13 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 .family-policy{background:#e8eddc;border:1px solid #b6c1a3;border-left:4px solid #426353;border-radius:6px;padding:18px;margin:18px 0;color:var(--ink)}
 .family-policy h3{margin:0 0 8px}
 .family-policy p{margin:0}
+
+.ledger-shortcut{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:12px 16px 16px;padding:14px 20px;border:1px solid #f1d39a;border-radius:7px;background:var(--gold);color:var(--navy);text-decoration:none;box-shadow:0 2px 7px #0002}
+.ledger-shortcut strong{display:block;font:700 clamp(19px,4vw,24px)/1.15 Georgia,serif}
+.ledger-shortcut small{display:block;font:600 13px/1.4 system-ui;margin-top:4px}
+.ledger-shortcut>span:last-child{font-size:26px;line-height:1}
+.ledger-shortcut:hover,.game-report-button:hover{background:#edc67e}
+.ledger-tab{background:#dfb45d;color:#082331!important;font-weight:750}
+.game-report-button{display:inline-block;background:#dfb45d;color:#082331!important;border-color:#b78b43;font-size:16px;padding:13px 16px}
+.home-route .ledger-shortcut{margin-bottom:0}
+@media(max-width:620px){.ledger-shortcut{margin:10px 12px 12px;padding:14px 15px}.home-route .ledger-shortcut{margin-bottom:0}.tabs a{font-size:12px}}
