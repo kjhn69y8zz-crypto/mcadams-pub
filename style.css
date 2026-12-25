@@ -303,3 +303,15 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
  .home-route #hero h1{font-size:clamp(21px,5.6vw,27px);line-height:1.12}
  .home-route #hero .hero-actions{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:8px}
 }
+
+/* Separate the pub name and club description, and make each available leaf turnable. */
+.hero-club-description{display:block;margin-top:.25em;font-size:.66em;line-height:1.18;font-weight:600;color:var(--cream)}
+.book-turn-hint{text-align:center;color:#70583a;font:600 13px/1.45 system-ui;margin:0 0 12px}
+.book-turn-hint[hidden]{display:none}
+.founding-open-book .can-turn-page{cursor:pointer;transition:box-shadow .17s ease}
+@media(hover:hover){.founding-open-book .can-turn-page:hover{box-shadow:inset 0 0 38px #90642d75,inset 0 0 0 2px #a88a58}}
+.founding-open-book .book-page-turn{display:block;width:fit-content;min-height:36px;margin:15px auto 0;padding:7px 13px;border:1px solid #ab8956;border-radius:4px;background:#e1c68d;color:#51371d;font:700 13px/1.3 system-ui;cursor:pointer;text-align:center}
+.founding-open-book .book-page-turn:hover{background:#f3deb0}
+.founding-open-book .book-page-turn:focus-visible{outline:3px solid #937033;outline-offset:2px}
+@media(prefers-reduced-motion:reduce){.founding-open-book .can-turn-page{transition:none}}
+

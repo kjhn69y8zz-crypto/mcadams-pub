@@ -61,6 +61,23 @@ export function mountRegister(root,founders){
    submit.type='submit';form.append(submit,feedback);editor.append(form);
    form.addEventListener('submit',async ev=>{ev.preventDefault();if(!isOwner(auth.currentUser)||!owner||!authorized)return;submit.disabled=true;try{await addDoc(collection(db,'bookHonors'),{season:Number(season.value),award:award.value.trim(),recipient:recipient.value.trim(),recordedAt:serverTimestamp()});award.value='';recipient.value='';feedback.textContent='Honor recorded in the Book.'}catch{feedback.textContent='The honor could not be recorded. Please try again.'}finally{submit.disabled=false}});
  }
+ function syncPageTurns(){
+   const spread=view.kind==='founding'?founding:living;
+   const hint=root.querySelector('#book-turn-hint');
+   if(hint)hint.hidden=!(authorized&&ready);
+   for(const [i,leaf] of [...spread.querySelectorAll('.book-leaf')].entries()){
+     const dir=i===0?-1:1,enabled=dir<0?!prev.disabled:!next.disabled;
+     leaf.classList.toggle('can-turn-page',enabled);
+     if(enabled)leaf.dataset.pageTurn=String(dir);else delete leaf.dataset.pageTurn;
+     let button=leaf.querySelector('.book-page-turn');
+     if(!enabled){button?.remove();continue}
+     if(!button){
+       button=el('button','book-page-turn',dir<0?'← Previous pages':'Next pages →');
+       button.type='button';button.setAttribute('aria-label',dir<0?'Turn to previous pages':'Turn to next pages');
+       leaf.querySelector('.book-page-frame').append(button);
+     }
+   }
+ }
  function render(){
    if(!root.isConnected)return;
    const items=allSpreads();if(!authorized||!ready)view={kind:'founding',index:0};if(view.kind==='register')view.index=Math.min(view.index,spreads(entries)-1);if(view.kind==='honors')view.index=Math.min(view.index,spreads(honors)-1);
@@ -70,10 +87,27 @@ export function mountRegister(root,founders){
    founding.hidden=view.kind!=='founding';living.hidden=view.kind==='founding';
    if(view.kind==='founding')living.replaceChildren();
    else{const isRegister=view.kind==='register',list=isRegister?entries:honors,title=isRegister?'The Living Register':'Champions & Honors',start=view.index*size*2;living.replaceChildren(page(title,isRegister?'BOOK OF BLARNEY · SIGNED MEMBERS':'BOOK OF BLARNEY · OFFICIAL HONORS',list.slice(start,start+size),left,view.kind),page(title,isRegister?'BOOK OF BLARNEY · SIGNED MEMBERS':'BOOK OF BLARNEY · OFFICIAL HONORS',list.slice(start+size,start+size*2),left+1,view.kind))}
-   drawEditor();
+   syncPageTurns();drawEditor();
  }
- function turn(dir){if(!authorized||!ready)return;const items=allSpreads(),i=indexOfView(items)+dir;if(i<0||i>=items.length)return;view={...items[i]};render();root.scrollIntoView({block:'start',behavior:'auto'})}
+ function turn(dir){if(!authorized||!ready)return false;const items=allSpreads(),i=indexOfView(items)+dir;if(i<0||i>=items.length)return false;view={...items[i]};render();root.scrollIntoView({block:'start',behavior:'auto'});return true}
  prev.onclick=()=>turn(-1);next.onclick=()=>turn(1);
+ root.addEventListener('click',event=>{
+   const target=event.target instanceof Element?event.target:null;
+   const leaf=target?.closest('.book-leaf[data-page-turn]');
+   if(!leaf||!root.contains(leaf))return;
+   const pageButton=target.closest('.book-page-turn');
+   // Links, controls, and selecting the text keep their usual behavior.
+   if(!pageButton&&target.closest('a,button,input,select,textarea,label,[contenteditable]'))return;
+   const selection=window.getSelection();
+   if(!pageButton&&selection&&!selection.isCollapsed&&leaf.contains(selection.anchorNode))return;
+   const dir=Number(leaf.dataset.pageTurn);
+   if(!turn(dir))return;
+   if(pageButton&&event.detail===0){
+     const activeSpread=view.kind==='founding'?founding:living;
+     const nextFocus=activeSpread.querySelector('[data-page-turn="'+dir+'"] .book-page-turn')||(dir<0?next:prev);
+     nextFocus?.focus({preventScroll:true});
+   }
+ });
  function stop(){unsubReg?.();unsubHonors?.();unsubReg=null;unsubHonors=null;authorized=false;owner=false;ready=false;regReady=false;honorReady=false;entries=[];honors=[];view={kind:'founding',index:0};editor.replaceChildren();render()}
  function unlock(user,isDuke){
    if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the private pages…';showAccess('member');
@@ -101,5 +135,6 @@ export function mountRegister(root,founders){
  const disconnect=new MutationObserver(()=>{if(!root.isConnected){++epoch;stopAuth();unsubMember?.();unsubReg?.();unsubHonors?.();disconnect.disconnect()}});disconnect.observe(document.body,{childList:true,subtree:true});
  render();
 }
+
 
 
