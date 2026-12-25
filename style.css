@@ -163,3 +163,36 @@ body.home-route{padding-bottom:0;min-height:100vh;min-height:100svh;display:flex
 #sd-stats{font:14px/1.5 system-ui;overflow-wrap:anywhere}
 #privatePractice .sd-page{margin:18px 0;padding:0}
 @media(max-width:520px){.blarney-roster{grid-template-columns:1fr;gap:3px}.blarney-roster dd{margin-bottom:10px}}
+
+/* Ceremonial Book of Blarney: an interactive cover and two-page founding spread. */
+.founding-book{max-width:1100px}
+.founding-book [hidden]{display:none!important}
+.closed-blarney-book{max-width:660px;margin:0 auto 24px;scroll-margin-top:100px}
+.book-cover-button{display:block;width:100%;padding:0;overflow:hidden;background:#15372d;color:#fff0cf;border:2px solid #a88c57;border-radius:12px;cursor:pointer;box-shadow:0 12px 25px #32251637}
+.book-cover-button img{display:block;width:100%;height:auto}
+.book-cover-action{display:block;padding:13px 18px;font:700 17px Georgia,serif;letter-spacing:.04em;background:linear-gradient(180deg,#234937,#15372d);color:#ffe4ab;text-align:center}
+.book-cover-button:hover .book-cover-action{background:#33583e}.book-cover-button:focus-visible,.book-close-button:focus-visible{outline:3px solid #9e742a;outline-offset:4px}
+.founding-book-spread{scroll-margin-top:95px}
+.book-spread-toolbar{display:flex;justify-content:flex-end;margin:0 0 10px}
+.book-close-button{border:1px solid #b3965a;border-radius:5px;padding:8px 14px;background:#f1e3c6;color:#4c3521;font:600 14px system-ui;cursor:pointer}
+.founding-open-book{border:10px solid #182c20;gap:0;background:#493424;border-radius:12px 16px 16px 12px;box-shadow:0 4px 0 #c6aa78,0 7px 0 #7a5f39,0 10px 0 #c5a472,0 13px 0 #1f3526,0 23px 32px #3024153d}
+.founding-open-book::after{content:"";position:absolute;z-index:1;left:50%;top:1px;bottom:1px;width:16px;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#62441b33 32%,#422c1866 50%,#62441b33 68%,transparent);pointer-events:none}
+.founding-open-book .book-leaf{padding:clamp(15px,2.3vw,28px);background-color:#f1e0b7;background-image:radial-gradient(ellipse at 15% 18%,#fff7df75,transparent 64%),radial-gradient(ellipse at 88% 94%,#aa76372b,transparent 60%),linear-gradient(90deg,#b08a4b22,transparent 17%,transparent 82%,#a77a3a2c);border-color:#b79560;box-shadow:inset 0 0 35px #90642d50}
+.founding-open-book .book-blessing{border-radius:10px 1px 1px 9px}
+.founding-open-book .book-signature-leaf{border-radius:1px 11px 9px 1px;animation:openBookLeaf .65s cubic-bezier(.21,.8,.29,1) both}
+.book-page-frame{min-height:100%;border:double 3px #aa895477;padding:clamp(12px,2vw,22px);text-align:center}
+.book-page-frame .book-kicker{font-size:11px;line-height:1.5;letter-spacing:.1em}
+.book-fleuron{color:#8e7649;font:32px/1 Georgia,serif;margin:8px 0 14px}
+.founding-open-book .book-verse{font-size:clamp(16px,1.6vw,19px);line-height:1.75}
+.founding-date{font-style:italic;font-size:14px;color:#735235;margin:0 0 12px}
+.founding-signatures{list-style:none;padding:0;margin:0}
+.founding-signatures li{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px 0;border-bottom:1px solid #9d7b4c55;min-height:70px}
+.founder-signature{display:block;color:#3b3c2f;font-family:"Snell Roundhand","Apple Chancery","Brush Script MT","Segoe Script",cursive;font-size:clamp(24px,3vw,36px);font-style:italic;font-weight:500;line-height:1.12;letter-spacing:-.025em;transform:rotate(-1.5deg);overflow-wrap:anywhere}
+.founding-signatures li:nth-child(even) .founder-signature{transform:rotate(1deg);color:#4a3e32}
+.founder-rank{display:block;font:600 12px/1.5 Georgia,serif;color:#725c3c;margin-top:5px}
+.book-register-note{font:italic 13px/1.4 Georgia,serif;color:#745a37;margin:16px 0 0}
+.book-ceremonial-note{text-align:center;font:13px/1.55 system-ui;color:#68573c;margin:23px 10px 8px}
+.book-membership{max-width:780px;margin:28px auto 0;padding:20px 22px;border:1px solid #cbb98f;border-radius:8px;background:var(--paper);color:var(--ink)}
+.book-membership h3{margin:0 0 9px}
+@media(max-width:650px){.founding-open-book{grid-template-columns:1fr;border-width:6px;gap:3px}.founding-open-book::after{display:none}.founding-open-book .book-signature-leaf{order:0;border-radius:7px}.founding-open-book .book-blessing{border-radius:7px}.founder-signature{font-size:31px}.book-spread-toolbar{justify-content:center}.book-cover-action{font-size:16px}.founding-signatures li{min-height:76px}.book-page-frame{padding:16px}}
+@media(prefers-reduced-motion:reduce){.founding-open-book .book-signature-leaf{animation:none}}
