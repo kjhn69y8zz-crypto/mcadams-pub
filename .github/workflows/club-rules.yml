@@ -98,6 +98,31 @@ jobs:
             await ok(updateDoc(mem(owner,'guest'),{status:'active',statusChangedAt:serverTimestamp()}));
             await ok(getDoc(content(guest)));
             console.log('PASS: invitation-only membership and access rules');
+            // Open registration uses a separate, time-limited owner-controlled gate.
+            const launch=env.authenticatedContext('launch',{email:'launch@example.com',email_verified:true}).firestore();
+            const launch2=env.authenticatedContext('launch2',{email:'launch2@example.com',email_verified:true}).firestore();
+            const launchData=registration('christmas-open','launch@example.com');
+            const enableLaunch=(db)=>setDoc(settings(db),{bookOpen:true,openSignupUntil:Timestamp.fromMillis(Date.now()+86400000),updatedAt:serverTimestamp()});
+            await deny(setDoc(mem(launch,'launch'),launchData));
+            await deny(enableLaunch(launch));
+            await ok(enableLaunch(owner));
+            await deny(getDoc(content(launch)));
+            await deny(setDoc(mem(anon,'launch'),launchData));
+            await deny(setDoc(mem(unverified,'unverified'),registration('christmas-open','guest@example.com')));
+            await deny(setDoc(mem(launch,'someone-else'),launchData));
+            await deny(setDoc(mem(launch,'launch'),registration('christmas-open','other@example.com')));
+            await ok(setDoc(mem(launch,'launch'),launchData));
+            await ok(getDoc(content(launch)));
+            await deny(getDocs(collection(launch,'members')));
+            await ok(book(owner,true));
+            await deny(setDoc(mem(launch2,'launch2'),registration('christmas-open','launch2@example.com')));
+            await ok(getDoc(content(launch)));
+            await env.withSecurityRulesDisabled(async ctx=>{
+              await setDoc(settings(ctx.firestore()),{bookOpen:true,openSignupUntil:Timestamp.fromMillis(Date.now()-1000),updatedAt:Timestamp.now()});
+            });
+            await deny(setDoc(mem(launch2,'launch2'),registration('christmas-open','launch2@example.com')));
+            await ok(book(owner,true));
+            console.log('PASS: launch gate, verified self-registration, expiration, privacy, and existing-member access');
             await env.withSecurityRulesDisabled(async ctx=>{
               const db=ctx.firestore();
               for(const [id,name,email] of [['other','Other Member','other@example.com'],['third','Third Member','third@example.com']]){
