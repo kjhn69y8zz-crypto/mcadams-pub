@@ -190,7 +190,7 @@ function drawStandings(){
  if(!embeddedReport&&!standingJumped&&location.hash==='#standings'){standingJumped=true;requestAnimationFrame(()=>$('standings').scrollIntoView({block:'start'}));}
 }
 $('standingSeason').onchange=drawStandings;$('standingPreview').onchange=drawStandings;
-function syncStandingSignIn(){const target=location.hash==='#standings'?'standings':'ledger';$('memberSigninLink').href='club.html?return='+target;$('dukeSigninLink').href='club.html?office=1&return='+target;}
+function syncStandingSignIn(){const target=location.hash==='#standings'?'standings':'ledger';$('memberSigninLink').href='club.html?return='+target;}
 syncStandingSignIn();window.addEventListener('hashchange',syncStandingSignIn);
 function scheduleHistory(version=sessionVersion){
  if(embeddedReport)return;
@@ -266,4 +266,5 @@ observeAuth(async u=>{
   if(!embeddedReport)getDoc(ref('ledgerPreferences',u.uid)).then(pref=>{if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;$('savePreference').disabled=false}).catch(()=>{if(version===sessionVersion)$('prefStatus').textContent='Could not load notification preferences. Reload to try again.'});
  }catch(err){if(version!==sessionVersion)return;status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
 });
+
 
