@@ -28,7 +28,28 @@ const launchDeadline=Date.parse('2027-01-01T05:00:00Z');
 const isLaunchOpen=s=>s?.bookOpen===true && (s.openSignupUntil?.toMillis()||0)>Date.now();
 let generation=0, stopMember, stopSession, bookOpen=false, launchOpen=false, officeRoster=[], latestInvitation=null;
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
-function setBusy(form, fn) { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status('The request could not be completed. Check your invitation or contact the Publican.')}finally{b.disabled=false}}; }
+function authError(err,stage){
+  const code=typeof err?.code==='string'&&/^auth\/[a-z0-9-]+$/.test(err.code)?err.code:'';
+  const messages={
+    'auth/quota-exceeded':'Firebase’s email-link quota has been reached. Please use Continue with Google if you can, or contact the Publican.',
+    'auth/too-many-requests':'Firebase has temporarily limited requests. Please wait before trying again. If you have a Google account, use Continue with Google instead.',
+    'auth/invalid-email':'Please check the email address and try again.',
+    'auth/network-request-failed':'The sign-in service could not be reached. Check your internet connection and open the pub in Safari or Chrome.',
+    'auth/operation-not-allowed':'This sign-in method is unavailable. Please contact the Publican.',
+    'auth/unauthorized-domain':'This browser address is not authorized for sign-in. Please open the official pub website in Safari or Chrome.',
+    'auth/invalid-action-code':'This sign-in link is invalid or was already used. Open the pub again and request a fresh link.',
+    'auth/expired-action-code':'This sign-in link has expired. Open the pub again and request a new link.',
+    'auth/invalid-credential':'The sign-in credential could not be verified. Please use your original account and request a fresh link if needed.',
+    'auth/user-disabled':'This account cannot sign in. Please contact the Publican.',
+    'auth/popup-blocked':'Your browser blocked Google sign-in. Open the pub directly in Safari or Chrome and try again.',
+    'auth/popup-closed-by-user':'Google sign-in was closed before completion. Try again when ready.',
+    'auth/account-exists-with-different-credential':'Use the same sign-in method and email that you originally registered with.',
+    'auth/internal-error':'The sign-in service returned an internal error. Please send the error code to the Publican.'
+  };
+  const fallback=stage==='send'?'The email sign-in link could not be requested. Try Google sign-in or contact the Publican.':stage==='complete'?'Unable to complete email sign-in. Check that you used the same email address and a fresh link.':stage==='google'?'Google sign-in could not be completed. Open the pub in Safari or Chrome and try again.':'The request could not be completed. Contact the Publican.';
+  return (messages[code]||fallback)+(code?' ('+code+')':'');
+}
+function setBusy(form, fn, stage='other') { form.onsubmit=async e=>{e.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await fn()}catch(err){console.warn(err.code);status(authError(err,stage))}finally{b.disabled=false}}; }
 function cleanEmail(s){return s.trim().toLowerCase()}
 const linkFor = code => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);if(returning)url.searchParams.set('return',returnTarget);if(joining&&!code)url.searchParams.set('join','1');return url.toString()};
 $('googleSignIn').onclick=async()=>{
@@ -41,27 +62,36 @@ $('googleSignIn').onclick=async()=>{
     // Authentication alone confers no membership; session() verifies
     // an existing member or an invitation tied to this verified email.
   } catch(err) {
-    if(err.code==='auth/account-exists-with-different-credential'){
-      status('This email already uses another sign-in method. Use your email sign-in link instead.');
-    }else{
-      status('Google sign-in could not be completed. Try again or use an email sign-in link.');
-    }
+    status(authError(err,'google'));
   } finally {button.disabled=false}
 };
 setBusy($('emailForm'),async()=>{
   const email=cleanEmail($('email').value);
   await sendSignInLinkToEmail(auth,email,{url:linkFor(code),handleCodeInApp:true});
   try{localStorage.setItem('mcadamsSignInEmail',email)}catch{}
-  status('Check your email for your private sign-in link.');
-});
+  status('Firebase accepted the request. Check your inbox and spam folder for your private sign-in link, then open it in the same browser. Do not request another link repeatedly.');
+},'send');
 async function finish(email){
   await signInWithEmailLink(auth,cleanEmail(email),location.href);
   try{localStorage.removeItem('mcadamsSignInEmail')}catch{}
   history.replaceState({},'',linkFor(code));
   if(!stopSession)stopSession=observeAuth(session);else await session(auth.currentUser);
 }
-setBusy($('completeForm'),()=>finish($('confirmEmail').value));
+setBusy($('completeForm'),()=>finish($('confirmEmail').value),'complete');
 setBusy($('ownerForm'),async()=>{await login(cleanEmail($('ownerEmail').value),$('ownerPass').value);$('ownerPass').value=''});
+$('testEmailLink').onclick=async()=>{
+  const current=auth.currentUser;
+  if(!current?.email||!isOwner(current))return;
+  const button=$('testEmailLink'), result=$('emailDiagnostic');
+  if(!confirm('Request one test sign-in email to your own signed-in account? This will not sign you out.'))return;
+  button.disabled=true;result.textContent='Requesting one test email…';
+  try{
+    const url=new URL('club.html',location.href);url.searchParams.set('return','book');
+    await sendSignInLinkToEmail(auth,current.email,{url:url.toString(),handleCodeInApp:true});
+    result.textContent='Firebase accepted the test email request. Check your inbox and spam folder. You do not need to click the link to test delivery.';
+  }catch(err){result.textContent=authError(err,'send');}
+  finally{button.disabled=false}
+};
 $('signout').onclick=async()=>{await logout(); status('Signed out.')};
 setBusy($('joinForm'),async()=>{
   const user=auth.currentUser;
@@ -169,6 +199,7 @@ if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
   show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
 }else stopSession=observeAuth(session);
+
 
 
 
