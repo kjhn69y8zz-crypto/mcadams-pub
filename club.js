@@ -24,11 +24,23 @@ if(returning||memberOnly){
 function goToDestination(){location.replace(returnToBook?'./?readBook=1#sign-book':'blarney-ledger.html'+(returnTarget==='standings'?'#standings':''));}
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
-const panels = ['loginPanel','completePanel','joinPanel','memberPanel','ownerPanel'];
+const panels = ['loginPanel','sentPanel','completePanel','joinPanel','memberPanel','ownerPanel'];
 const launchDeadline=Date.parse('2027-01-01T05:00:00Z');
 const isLaunchOpen=s=>s?.bookOpen===true && (s.openSignupUntil?.toMillis()||0)>Date.now();
-let generation=0, stopMember, stopSession, bookOpen=false, launchOpen=false, officeRoster=[], latestInvitation=null;
+let generation=0, stopMember, stopSession, bookOpen=false, launchOpen=false, officeRoster=[], latestInvitation=null, registrationAllowed=false, completingLink=false, justSigned=false;
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
+function showPage(id,title,message){show(id);$('ceremony').hidden=true;$('pageTitle').textContent=title;status(message);}
+function openSignature(user, message){
+  registrationAllowed=true;
+  showPage('joinPanel','Sign the Book of Blarney',message);
+  $('name').value=(user.displayName||'').trim().slice(0,80);$('honor').checked=false;
+  $('returnHelp').hidden=true;
+  window.scrollTo({top:0,behavior:'auto'});
+}
+async function syncSignature(user,d){
+  const outcomes=await Promise.allSettled([setDoc(ref('ledgerRoster',user.uid),{name:d.name}),d.joinedAt?setDoc(ref('bookRegister',user.uid),{name:d.name,joinedAt:d.joinedAt}):Promise.reject(Error('Missing signature timestamp'))]);
+  return outcomes.every(x=>x.status==='fulfilled');
+}
 function authError(err,stage){
   const code=typeof err?.code==='string'&&/^auth\/[a-z0-9-]+$/.test(err.code)?err.code:'';
   const messages={
@@ -70,15 +82,20 @@ setBusy($('emailForm'),async()=>{
   const email=cleanEmail($('email').value);
   await sendSignInLinkToEmail(auth,email,{url:linkFor(code),handleCodeInApp:true});
   try{localStorage.setItem('mcadamsSignInEmail',email)}catch{}
-  status('Firebase accepted the request. Check your inbox and spam folder for your private sign-in link, then open it in the same browser. Do not request another link repeatedly.');
+  showPage('sentPanel','Check your email','Step 1 of 2: Your private sign-in link was requested. Check your inbox or spam folder. Open the email link, then sign the Book to finish joining.');
+  $('resendEmail').textContent='Return to sign-in';
 },'send');
 async function finish(email){
-  await signInWithEmailLink(auth,cleanEmail(email),location.href);
+  if(completingLink)return;completingLink=true;
+  status('Verifying your email…');
+  try{await signInWithEmailLink(auth,cleanEmail(email),location.href);
   try{localStorage.removeItem('mcadamsSignInEmail')}catch{}
   history.replaceState({},'',linkFor(code));
   if(!stopSession)stopSession=observeAuth(session);else await session(auth.currentUser);
+  }finally{completingLink=false}
 }
 setBusy($('completeForm'),()=>finish($('confirmEmail').value),'complete');
+$('resendEmail').onclick=()=>{showPage('loginPanel',joining?'Join the Book of Blarney':'Member sign-in','Use your email address or Google account. Request a new link only if the previous one did not arrive.')};
 $('testEmailLink').onclick=async()=>{
   const current=auth.currentUser;
   if(!current?.email||!isOwner(current))return;
@@ -95,7 +112,8 @@ $('testEmailLink').onclick=async()=>{
 $('signout').onclick=async()=>{await logout(); status('Signed out.')};
 setBusy($('joinForm'),async()=>{
   const user=auth.currentUser;
-  if(!joining||!user?.emailVerified||!$('honor').checked)return;
+  if(!registrationAllowed||!user?.emailVerified||!$('honor').checked)return;
+  status('Saving your digital signature…');
   const name=$('name').value.trim();
   if(name.length<2||name.length>80)throw Error('Invalid name');
   const member=ref('members',user.uid);
@@ -105,7 +123,7 @@ setBusy($('joinForm'),async()=>{
       if(m.exists()||!isLaunchOpen(s.data()))throw Error('Open registration ended');
       tx.set(member,{name,email:user.email,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:'christmas-open',physicalSigned:false});
     });
-    await session(user);return;
+    justSigned=true;await session(user);return;
   }
   const inv=ref('invitations',code);
   await runTransaction(db,async tx=>{
@@ -114,36 +132,45 @@ setBusy($('joinForm'),async()=>{
     tx.set(member,{name,email:user.email,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:code,physicalSigned:false});
     tx.update(inv,{state:'used',usedBy:user.uid,usedAt:serverTimestamp()});
   });
-  await session(user);
+  justSigned=true;await session(user);
 });
 async function session(user){
-  const n=++generation;
+  const n=++generation;registrationAllowed=false;
+  status('Checking your membership…');
   stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;if(returning||memberOnly)$('returnHelp').hidden=!!user;
-  if(!user){show('loginPanel');status(joining?'Sign in to join the club.':'Sign in with your existing membership account. No new signature is required.');return}
+  if(!user){justSigned=false;showPage('loginPanel',joining?'Join the Book of Blarney':'Member sign-in',joining?'Step 1 of 2: Verify your email. Then you can sign the Book.':'Sign in with your email. If you have not joined yet, you can finish registration during the open period.');return}
   if(isOwner(user)){if(returning){goToDestination();return}show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
   try{
     const member=ref('members',user.uid);
     const m=await getDoc(member);if(n!==generation)return;
     if(m.exists()){
-      stopMember=onSnapshot(member,s=>{
+      stopMember=onSnapshot(member,async s=>{
         if(n!==generation)return;
         const d=s.data();
-        if(d?.status==='active'&&d.accepted===true&&d.email===user.email){if(returning){goToDestination();return}show('memberPanel');$('memberName').textContent=d.name;$('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your place in the Book is secure. Sign the physical Book whenever your paths cross.';status('Membership confirmed.');setDoc(ref('ledgerRoster',user.uid),{name:d.name}).catch(()=>{});if(d.joinedAt)setDoc(ref('bookRegister',user.uid),{name:d.name,joinedAt:d.joinedAt}).catch(()=>{})}
+        if(d?.status==='active'&&d.accepted===true&&d.email===user.email){
+          showPage('memberPanel','Membership confirmed','You are a member. Your digital signature is saved.');
+          $('memberName').textContent=d.name;
+          $('ceremonyStatus').textContent=d.physicalSigned?'Your physical signing ceremony is recorded.':'Your digital signature is saved. You can sign the physical Book whenever your paths cross.';
+          const syncing=syncSignature(user,d);
+          if(returning&&!justSigned){syncing.catch(()=>{});goToDestination();return}
+          const synced=await syncing;if(n!==generation)return;
+          if(!synced)status('Membership confirmed. Your digital signature is saved; the Book and Ledger directories may take a moment to update.');
+
+        }
         else{show();status('This membership is not currently active. Contact the Publican.')}
       },()=>{show();status('Unable to verify membership. Try again when connected.')});return;
     }
-    if(!joining){status('No existing membership was found for this account. If you already signed the Book, sign out and use your original email or Google account. Contact the Publican if you need help.');return}
     if(!code){
       const s=await getDoc(settings);if(n!==generation)return;
-      if(isLaunchOpen(s.data())){show('joinPanel');status('Christmas open registration is available. Sign the Book to join.');}
-      else status('No active membership found. Ask the Publican for a personal invitation.');
+      if(isLaunchOpen(s.data())){openSignature(user,'Step 2 of 2: Your email is verified. Enter your name, accept the house rules and sign the Book. This completes your membership.');}
+      else status('No existing membership was found for this account. Use your original account if you already joined; otherwise ask the Publican for an invitation.');
       return;
     }
     const [i,s]=await Promise.all([getDoc(ref('invitations',code)),getDoc(settings)]);if(n!==generation)return;
     const d=i.data();
     if(s.data()?.bookOpen&&d?.email===user.email&&d.state==='open'&&d.expiresAt.toMillis()>Date.now()){
-      show('joinPanel');status('Your invitation is verified. Sign the Book to join.');
+      openSignature(user,'Step 2 of 2: Your invitation is verified. Sign the Book to complete membership.');
     }else status('The invitation is unavailable, expired, used, or the Book is closed.');
   }catch{if(n===generation){show();status('Membership cannot be verified. Contact the Publican.');}}
 }
@@ -197,8 +224,10 @@ $('emailInvite').onclick=async()=>{if(!isOwner(auth.currentUser)||!latestInvitat
 $('copyInvite').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteLink').value);status('Invitation copied.')}catch{$('inviteLink').select();status('Select and copy the invitation link.')}};
 if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
-  show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
+  showPage('completePanel','Verify your email','Confirm the email address that received this sign-in link. Then you can sign the Book.');$('confirmEmail').value=email;
+  if(email){$('completeForm').querySelector('button').disabled=true;finish(email).catch(err=>{showPage('completePanel','Verify your email',authError(err,'complete'));}).finally(()=>{$('completeForm').querySelector('button').disabled=false});}
 }else stopSession=observeAuth(session);
+
 
 
 
