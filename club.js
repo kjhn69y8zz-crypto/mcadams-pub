@@ -14,6 +14,7 @@ const returnToBook = returnTarget==='book';
 const returning = returnToLedger||returnToBook;
 const joining = !returning&&!office&&(params.get('join')==='1'||!!code);
 const memberOnly = !joining&&!office;
+if(returning)$('regularMemberLink').href='club.html?return='+encodeURIComponent(returnTarget);
 if(returning||memberOnly){
   $('ceremony').hidden=true;$('pageTitle').textContent='Member sign-in';$('loginTitle').textContent=returnToLedger?'Return to the Blarney Ledger':returnToBook?'Return to the Book of Blarney':'Sign in to your membership';
   $('loginHelp').textContent='Use the same verified email or Google account you used to sign the Book. No new signature is required.';
@@ -30,6 +31,7 @@ let generation=0, stopMember, stopSession, bookOpen=false, launchOpen=false, off
 function show(...ids) { for(const id of panels) $(id).hidden=!ids.includes(id); }
 function authError(err,stage){
   const code=typeof err?.code==='string'&&/^auth\/[a-z0-9-]+$/.test(err.code)?err.code:'';
+  if(stage==='owner'&&['auth/invalid-credential','auth/wrong-password','auth/user-not-found'].includes(code))return 'This is the administrator-only password form. Members must use the regular sign-in or Book registration links below. ('+code+')';
   const messages={
     'auth/quota-exceeded':'Firebase’s email-link quota has been reached. Please use Continue with Google if you can, or contact the Publican.',
     'auth/too-many-requests':'Firebase has temporarily limited requests. Please wait before trying again. If you have a Google account, use Continue with Google instead.',
@@ -78,7 +80,7 @@ async function finish(email){
   if(!stopSession)stopSession=observeAuth(session);else await session(auth.currentUser);
 }
 setBusy($('completeForm'),()=>finish($('confirmEmail').value),'complete');
-setBusy($('ownerForm'),async()=>{await login(cleanEmail($('ownerEmail').value),$('ownerPass').value);$('ownerPass').value=''});
+setBusy($('ownerForm'),async()=>{try{await login(cleanEmail($('ownerEmail').value),$('ownerPass').value)}finally{$('ownerPass').value=''}},'owner');
 $('testEmailLink').onclick=async()=>{
   const current=auth.currentUser;
   if(!current?.email||!isOwner(current))return;
@@ -119,7 +121,7 @@ setBusy($('joinForm'),async()=>{
 async function session(user){
   const n=++generation;
   stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;if(returning||memberOnly)$('returnHelp').hidden=!!user;
-  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Sign in with your publican account.':joining?'Sign in to join the club.':'Sign in with your existing membership account. No new signature is required.');return}
+  if(!user){show(office?'ownerLogin':'loginPanel');status(office?'Administrator only. Members and guests, use the regular sign-in links below.':joining?'Sign in to join the club.':'Sign in with your existing membership account. No new signature is required.');return}
   if(isOwner(user)){if(returning){goToDestination();return}show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
   try{
@@ -199,6 +201,7 @@ if(isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
   show('completePanel');$('confirmEmail').value=email;status('Confirm the email address that received the sign-in link.');
 }else stopSession=observeAuth(session);
+
 
 
 
