@@ -1,5 +1,5 @@
 import {auth,isOwner,observeAuth} from './firebase-menu.js?v=2';
-import {getFirestore,doc,collection,getDocs,onSnapshot,setDoc,addDoc,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import {getFirestore,doc,collection,getDocs,getDoc,onSnapshot,setDoc,addDoc,serverTimestamp,writeBatch} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 const db=getFirestore(auth.app);
 const normalize=name=>String(name??'').trim().replace(/\s+/g,' ').toLocaleLowerCase('en-US');
 const stamp=t=>typeof t?.toMillis==='function'?t.toMillis():0;
@@ -27,7 +27,7 @@ export function mountRegister(root,founders){
  const founding=root.querySelector('#book-founding-spread'),living=root.querySelector('#book-living-spread'),note=root.querySelector('#book-access-note'),prev=root.querySelector('#book-prev'),next=root.querySelector('#book-next'),number=root.querySelector('#book-page-number'),editor=root.querySelector('#book-honor-editor');
  const access=root.closest('article').querySelector('#book-member-access');
  const founderNames=new Set(founders.map(normalize));
- let authorized=false,owner=false,ready=false,regReady=false,honorReady=false,entries=[],honors=[],view={kind:'founding',index:0},epoch=0,unsubMember,unsubReg,unsubHonors,lastUser;
+ let authorized=false,owner=false,ready=false,regReady=false,honorReady=false,orderReady=false,priorityNames=[],entries=[],honors=[],view={kind:'founding',index:0},epoch=0,unsubMember,unsubReg,unsubHonors,lastUser;
  const authLink=()=>{const a=el('a','book-sign-in-link','Member sign-in →');a.href='club.html?return=book';return a};
  function showAccess(state){
    if(!access)return;
@@ -40,6 +40,7 @@ export function mountRegister(root,founders){
  }
  showAccess('checking');
  const spreads=(items)=>Math.max(1,Math.ceil(items.length/(size*2)));
+ const sortRegister=()=>{const priority=new Map(priorityNames.map((name,index)=>[normalize(name),index]));entries.sort((a,b)=>(priority.get(normalize(a.name))??Infinity)-(priority.get(normalize(b.name))??Infinity)||stamp(a.joinedAt)-stamp(b.joinedAt)||a.uid.localeCompare(b.uid));};
  const allSpreads=()=>[{kind:'founding',index:0},...Array.from({length:spreads(entries)},(_,index)=>({kind:'register',index})),...Array.from({length:spreads(honors)},(_,index)=>({kind:'honors',index}))];
  const indexOfView=items=>Math.max(0,items.findIndex(p=>p.kind===view.kind&&p.index===view.index));
  function page(title,kicker,items,pagenum,kind){
@@ -108,13 +109,14 @@ export function mountRegister(root,founders){
      nextFocus?.focus({preventScroll:true});
    }
  });
- function stop(){unsubReg?.();unsubHonors?.();unsubReg=null;unsubHonors=null;authorized=false;owner=false;ready=false;regReady=false;honorReady=false;entries=[];honors=[];view={kind:'founding',index:0};editor.replaceChildren();render()}
+ function stop(){unsubReg?.();unsubHonors?.();unsubReg=null;unsubHonors=null;authorized=false;owner=false;ready=false;regReady=false;honorReady=false;orderReady=false;priorityNames=[];entries=[];honors=[];view={kind:'founding',index:0};editor.replaceChildren();render()}
  function unlock(user,isDuke){
    if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the private pages…';showAccess('member');
-   const update=()=>{if(token!==epoch||!root.isConnected)return;ready=regReady&&honorReady;if(ready){note.textContent='Private register · signed members only';render()}};
+   const update=()=>{if(token!==epoch||!root.isConnected)return;ready=regReady&&honorReady&&orderReady;if(ready){note.textContent='Private register · signed members only';render()}};
    const fail=()=>{if(token!==epoch)return;stop();showAccess('error');note.textContent='The private pages are not available. Please sign in again or try later.';note.append(' ',authLink());};
-   unsubReg=onSnapshot(collection(db,'bookRegister'),snap=>{if(token!==epoch)return;entries=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(d=>d.name&&d.joinedAt&&!founderNames.has(normalize(d.name))).sort((a,b)=>stamp(a.joinedAt)-stamp(b.joinedAt)||a.uid.localeCompare(b.uid));regReady=true;update()},fail);
+   unsubReg=onSnapshot(collection(db,'bookRegister'),snap=>{if(token!==epoch)return;entries=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(d=>d.name&&d.joinedAt&&!founderNames.has(normalize(d.name)));sortRegister();regReady=true;update()},fail);
    unsubHonors=onSnapshot(collection(db,'bookHonors'),snap=>{if(token!==epoch)return;honors=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.season-b.season||stamp(a.recordedAt)-stamp(b.recordedAt)||a.id.localeCompare(b.id));honorReady=true;update()},fail);
+   getDoc(ref('memberContent','bookOrder')).then(snap=>{if(token!==epoch)return;const names=snap.data()?.priorityNames;priorityNames=typeof names==='string'?names.split('|').map(x=>x.trim()).filter(Boolean):[];sortRegister();orderReady=true;update()}).catch(()=>{if(token!==epoch)return;orderReady=true;update()});
    if(isDuke)backfill().catch(()=>{});
  }
  async function backfill(){
@@ -135,6 +137,7 @@ export function mountRegister(root,founders){
  const disconnect=new MutationObserver(()=>{if(!root.isConnected){++epoch;stopAuth();unsubMember?.();unsubReg?.();unsubHonors?.();disconnect.disconnect()}});disconnect.observe(document.body,{childList:true,subtree:true});
  render();
 }
+
 
 
 

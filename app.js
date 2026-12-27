@@ -37,7 +37,7 @@ content.innerHTML=section('Beer / Cold Drinks','')+(rows.length?'<div class="lis
 
 function route(){let page=location.hash.slice(1)||'home';if(!['home','whiskey','wine','cellar','beer','games','story','blarney','seamus-demo','sign-book','guide-whiskey','guide-wine','guide-buildout','buildout'].includes(page))page='home';document.body.classList.toggle('home-route',page==='home');document.querySelectorAll('.tabs a').forEach(a=>{const id=a.getAttribute('href').slice(1);a.hidden=id==='games'&&!D.games?.length});hero.hidden=page!=='home';hero.style.display=page==='home'?'':'none';document.querySelectorAll('.tabs a').forEach(a=>(a.getAttribute('href')==='#'+page||(page==='cellar'&&a.getAttribute('href')==='#wine')||(page==='guide-wine'&&a.getAttribute('href')==='#wine')||(page==='guide-whiskey'&&a.getAttribute('href')==='#whiskey'))?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));if(page==='home')home();else if(page==='whiskey')whiskey();else if(page==='wine')wine();else if(page==='cellar')window.renderVirtualCellar(content);else if(page==='beer')coldDrinks();else if(page==='story')pubStory();else if(page==='blarney')blarneyPage();else if(page==='seamus-demo')seamusDemoPage();else if(page==='sign-book')signBookPage();else if(page==='buildout')buildoutPage();else if(page==='guide-whiskey'||page==='guide-wine'||page==='guide-buildout')readGuide(page.slice(6));else if(D[page])content.innerHTML=section(page==='beer'?'Beer Menu':'Games & Pastimes','')+'<div class="list">'+D[page].filter(w=>page==='games'||Number(w.quantity)>0).map(w=>'<details><summary><div><strong>'+e(w.name)+'</strong><span class="sub">'+e(w.style||'')+(page==='beer'?' · '+e(w.quantity)+' available':'')+'</span></div></summary><div class="content">'+e(w.note||'')+'</div></details>').join('')+'</div>';else content.innerHTML=section(page==='beer'?'Beer Menu':'Games & Pastimes','Coming soon')+'<div class="empty">The '+(page==='beer'?'beer list':'games list and rules')+' will appear here when the menu is ready.</div>';renderBookEntries();window.scrollTo(0,0)}
 window.addEventListener('hashchange',route);route();
-import('./book-register.js?v=4').then(m=>m.watchBookAccess(state=>{bookEntryState=state;renderBookEntries()})).catch(()=>{bookEntryState='error';renderBookEntries()});
+import('./book-register.js?v=5').then(m=>m.watchBookAccess(state=>{bookEntryState=state;renderBookEntries()})).catch(()=>{bookEntryState='error';renderBookEntries()});
 let deferred;window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();deferred=ev});
 const installHelp=document.querySelector('#installHelp');
 const installControls=[document.querySelector('#install'),document.querySelector('#install-promo')];
@@ -137,7 +137,7 @@ function signBookPage(){
  open.addEventListener('click',()=>{cover.hidden=true;spread.hidden=false;open.setAttribute('aria-expanded','true');close.focus({preventScroll:true});spread.scrollIntoView({block:'start',behavior:'auto'})});
  close.addEventListener('click',()=>{spread.hidden=true;cover.hidden=false;open.setAttribute('aria-expanded','false');open.focus({preventScroll:true});cover.scrollIntoView({block:'start',behavior:'auto'})});
  if(new URLSearchParams(location.search).get('readBook')==='1')open.click();
- import('./book-register.js?v=4').then(m=>{if(spread.isConnected)m.mountRegister(spread,founders.map(f=>f[0]))}).catch(()=>{const note=spread.querySelector('#book-access-note');if(note)note.textContent='The living register is temporarily unavailable. The founding pages remain open.';const access=document.getElementById('book-member-access');if(access)access.querySelector('p').textContent='Unable to check your session. Try member sign-in or reload.'});
+ import('./book-register.js?v=5').then(m=>{if(spread.isConnected)m.mountRegister(spread,founders.map(f=>f[0]))}).catch(()=>{const note=spread.querySelector('#book-access-note');if(note)note.textContent='The living register is temporarily unavailable. The founding pages remain open.';const access=document.getElementById('book-member-access');if(access)access.querySelector('p').textContent='Unable to check your session. Try member sign-in or reload.'});
 }
 async function readGuide(kind){
  const title=kind==='buildout'?'McAdams Pub Build-Out Plans':kind==='whiskey'?'Whiskey Guide':'Wine Guide',file=kind==='buildout'?'McAdams_Irish_Pub_Family_Brochure.pdf':kind+'-guide.pdf';
@@ -152,6 +152,7 @@ async function readGuide(kind){
   prev.onclick=()=>{if(pageNum>1&&!busy){pageNum--;render()}};next.onclick=()=>{if(pageNum<doc.numPages&&!busy){pageNum++;render()}};await render();
  }catch(err){console.warn('PDF viewer unavailable',err);counter.textContent='PDF reader unavailable';status.textContent='The guide could not be loaded in the reader. You can download the PDF above, or close this page to return to the pub.';}
 }
+
 
 
 
