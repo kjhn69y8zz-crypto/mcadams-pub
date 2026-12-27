@@ -12,8 +12,42 @@ let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,ros
 const pageSize=20,entryLimits=new Map();
 function updateSubmitAvailability(){$('submit').disabled=!rosterReady||!entriesReady||submitting;}
 function updateLoadStatus(){const m=$('reportLoadStatus');m.textContent=!rosterReady?'Loading the signed member directory…':!entriesReady?'Checking for previously recorded results…':'';updateSubmitAvailability();}
-const games=['English darts','American darts','Irish rings','Bankshot shuffleboard','Crokinole','Klask','Shut the Box','Tabletop cornhole','Chess','Trivial Pursuit','Mahjong','Monopoly','Catan','Clue','Rummikub','Poker (no stakes)','FIFA soccer','Golden Tee','Big Buck Hunter','Super Smash Bros.','Cornhole','Basketball','Volleyball','Pickleball','Bowling','Golf','Trivia night','Fantasy football','Fantasy baseball','Fantasy sports','Bass fishing tournament','Other game'];
-for(const game of games){const opt=make('option');opt.value=game;$('games').append(opt)}
+const games=['English darts','American darts','Irish rings','Bankshot shuffleboard','Crokinole','Klask','Shut the Box','Tabletop cornhole','Chess','Trivial Pursuit','Mahjong','Monopoly','Catan','Clue','Rummikub','Poker (no stakes)','FIFA soccer','Golden Tee','Big Buck Hunter','Super Smash Bros.','Cornhole','Basketball','Volleyball','Pickleball','Bowling','Golf','Trivia night','Fantasy football','Fantasy baseball','Fantasy sports','Bass fishing','Bass fishing tournament'];
+const otherGame='__other__';
+let titleType='game';
+function refreshGameTitles(){
+ const picker=$('gameTitle'),previous=picker.value,known=new Map(games.map(name=>[norm(name),name]));
+ for(const d of (owner?all:my)){
+   if(d.type!=='game'||!['approved','submitted','history only'].includes(d.status)||typeof d.title!=='string')continue;
+   const title=d.title.trim(),key=norm(title);
+   if(title&&title.length<=100&&!['other','other game',otherGame].includes(key)&&!known.has(key))known.set(key,title);
+ }
+ picker.replaceChildren();
+ const prompt=make('option','Choose a game…');prompt.value='';picker.append(prompt);
+ for(const title of [...known.values()].sort((a,b)=>a.localeCompare(b))){const opt=make('option',title);opt.value=title;picker.append(opt)}
+ const other=make('option','Other');other.value=otherGame;picker.append(other);
+ picker.value=[...picker.options].some(o=>o.value===previous)?previous:'';
+ syncTitleField();
+}
+function syncTitleField(focus=false){
+ const type=$('type').value,picker=$('gameTitle'),input=$('title'),game=type==='game',custom=game&&picker.value===otherGame,showInput=!game||custom;
+ $('titleLabel').htmlFor=game?'gameTitle':'title';
+ $('titleLabel').textContent=type==='social'?'Name of gathering':game?'Game or event name':'Activity name';
+ picker.hidden=!game;picker.disabled=!game;picker.required=game;
+ $('otherTitleLabel').hidden=!custom;input.hidden=!showInput;input.disabled=!showInput;input.required=showInput;
+ input.placeholder=custom?'Enter game name':type==='social'?'e.g. Game night, dinner, concert':type==='fitness'?'e.g. Walk, cycling, strength training':'e.g. Hiking, fishing, kayaking';
+ if(custom&&focus)input.focus();
+}
+function selectedTitle(type){
+ const picker=$('gameTitle');
+ if(type!=='game')return $('title').value.trim();
+ if(picker.value!==otherGame)return picker.value.trim();
+ const title=$('title').value.trim();
+ if(!title||['other','other game',otherGame].includes(norm(title)))throw Error('Enter the actual name of the other game.');
+ return [...picker.options].find(o=>o.value!==otherGame&&norm(o.value)===norm(title))?.value||title;
+}
+$('gameTitle').onchange=()=>syncTitleField(true);
+refreshGameTitles();
 let mode='individual';
 const timed=d=>['fitness','adventure'].includes(typeof d==='string'?d:d.type);
 const kindLabel=t=>({game:'Game',social:'The Good Craic',fitness:'The Long Game',adventure:'The Adventure'}[t]||t);
@@ -52,7 +86,7 @@ function typeChanged(){
  const type=$('type').value,social=type==='social',activity=timed(type),next=social?'social':activity?'activity':$('format').value,previous=selectedPeople();
  $('gameFields').hidden=type!=='game';$('socialHelp').hidden=!social;$('activityHelp').hidden=!activity;$('minutes').required=activity;$('qualifies').required=social;$('familyHelp').hidden=!(activity||social);if(!(activity||social))$('familyCompanion').checked=false;
  $('activityRule').textContent=type==='fitness'?'One credit for every completed 20 minutes of fitness; double with another member or eligible family companion.':'One credit per hour in nature, prorated; double with another member or eligible family companion.';
- $('titleLabel').textContent=social?'Name of gathering':activity?'Activity name':'Game or event name';$('title').placeholder=social?'e.g. Game night, dinner, concert':type==='fitness'?'e.g. Walk, cycling, strength training':type==='adventure'?'e.g. Hiking, fishing, kayaking':'e.g. English darts';if(type==='game')$('title').setAttribute('list','games');else $('title').removeAttribute('list');
+ if(type!==titleType){titleType=type;$('title').value='';$('gameTitle').value='';}syncTitleField();
  $('participantsTitle').textContent=social?'Attendees and contributions':activity?'Participants':next==='team'?'Teams and results':'Players and results';
  $('participantsHelp').textContent=social?'Choose signed attendees, then identify organizers and hosts. Use the family checkbox for unsigned companions.':activity?'Choose yourself and any signed members who completed the activity with you. Use the family checkbox for unsigned companions.':next==='team'?'Choose each team’s players. The winning team is listed first; add teammates or additional teams if needed.':'Choose the players and their finishing places. For doubles or other team games, choose the team format above.';
  $('addPerson').hidden=next==='team';$('addPerson').textContent=social?'+ Add attendee':activity?'+ Add participant':'+ Add player';$('addTeam').hidden=next!=='team';
@@ -208,14 +242,14 @@ function listen(version){
    if(version!==sessionVersion||snap.metadata.fromCache)return;
    const entries=snap.docs.map(x=>({id:x.id,...x.data()}));
    if(owner){all=entries;my=all.filter(d=>d.participantUids.includes(user.uid))}else my=entries;
-   entriesReady=true;updateLoadStatus();
+   entriesReady=true;refreshGameTitles();updateLoadStatus();
    if(!embeddedReport){drawStandings();scheduleHistory(version)}
  },()=>{if(version!==sessionVersion)return;entriesReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to check existing results. Reload the Ledger before submitting.';status('Unable to load the secure ledger entries.');$('cupStandings').replaceChildren(make('p','Unable to load standings. Please reload.'));}));
 }
 $('report').onsubmit=async e=>{
  e.preventDefault();if(!entriesReady||!rosterReady||submitting)return;const version=sessionVersion;submitting=true;updateSubmitAvailability();reportStatus('');
  try{
- const type=$('type').value,title=$('title').value.trim(),date=$('date').value,time=$('time').value,round=$('round').value.trim(),social=type==='social',activity=timed(type),game=type==='game',minutes=activity?Number($('minutes').value):0,customVariant=game?$('variant').value.trim():'',classification=game?$('classification').value:'official',score=game?$('score').value.trim():'',outsiders=game?$('outsiders').value.trim():'',notes=$('notes').value.trim();
+ const type=$('type').value,title=selectedTitle(type),date=$('date').value,time=$('time').value,round=$('round').value.trim(),social=type==='social',activity=timed(type),game=type==='game',minutes=activity?Number($('minutes').value):0,customVariant=game?$('variant').value.trim():'',classification=game?$('classification').value:'official',score=game?$('score').value.trim():'',outsiders=game?$('outsiders').value.trim():'',notes=$('notes').value.trim();
  const familyCompanion=!game&&$('familyCompanion').checked;
  const people=selectedPeople().sort((a,b)=>a.uid.localeCompare(b.uid));
  const participantUids=people.map(p=>p.uid),participantNames=participantUids.map(uid=>roster.get(uid)),organizers=social?people.filter(p=>p.organize).map(p=>p.uid):[],hosts=social?people.filter(p=>p.host).map(p=>p.uid):[];
@@ -227,7 +261,8 @@ $('report').onsubmit=async e=>{
  if(new Set(participantUids).size!==people.length)throw Error('Each member may appear only once.');
  if(team&&!outsiders&&([...counts.values()].some(n=>n<2)||counts.size!==$('people').querySelectorAll('.team-group').length))throw Error('Choose at least two members on each team, or use the individual format for singles.');
  if(game&&!team&&!outsiders&&counts.size!==people.length)throw Error('Choose a distinct finishing place for each player, or select the team game format.');
- if(!title||!date||!time||date>displayDate()||new Date(date+'T'+time)>new Date())throw Error('Enter a completed event with a valid date and start time.');
+ if(!title||title.length>100)throw Error('Choose or enter a game or activity name of up to 100 characters.');
+ if(!date||!time||date>displayDate()||new Date(date+'T'+time)>new Date())throw Error('Enter a completed event with a valid date and start time.');
  if(people.length>32||people.length<(activity?1:social?(familyCompanion?1:2):!outsiders||classification!=='pending'?2:1))throw Error(activity?'Choose at least one signed participant. Maximum 32.':social?'Choose at least two signed attendees, or one signed attendee plus an eligible family companion. Maximum 32 signed attendees.':'Select at least two signed participants, or one signed participant plus an unsigned guest with Pending classification. Maximum 32.');
  if(!owner&&!participantUids.includes(user.uid))throw Error('You must be a participant to submit this entry.');
  if(social&&!$('qualifies').checked)throw Error('Confirm that this is an eligible completed gathering.');
@@ -249,7 +284,7 @@ $('signout').onclick=()=>logout();
 $('retryLedger').onclick=()=>location.reload();
 observeAuth(async u=>{
  const version=++sessionVersion;for(const stop of stops)stop();stops=[];if(historyTimer!==null){clearTimeout(historyTimer);historyTimer=null}entryLimits.clear();
- user=u;owner=!!u&&isOwner(u);my=[];all=[];roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
+ user=u;owner=!!u&&isOwner(u);my=[];all=[];$('gameTitle').value='';$('title').value='';refreshGameTitles();roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
  $('people').replaceChildren();$('myEntries').replaceChildren(make('p','Loading entries…'));$('myStats').replaceChildren();$('allEntries').replaceChildren(make('p','Loading review entries…'));$('allStats').replaceChildren();$('cupStandings').replaceChildren(make('p','Loading Cup standings…'));$('divisionTables').replaceChildren();$('standingTables').replaceChildren();$('standingSummary').replaceChildren();$('standingMode').textContent='';$('standingAccess').textContent='';$('emailOptIn').checked=false;$('savePreference').disabled=true;
  $('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';$('rosterStatus').textContent='';updateLoadStatus();status('Checking member access…');
  if(!u){$('signin').hidden=false;status('Sign in to access your ledger.');return}
@@ -268,6 +303,7 @@ observeAuth(async u=>{
   if(!embeddedReport)getDoc(ref('ledgerPreferences',u.uid)).then(pref=>{if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;$('savePreference').disabled=false}).catch(()=>{if(version===sessionVersion)$('prefStatus').textContent='Could not load notification preferences. Reload to try again.'});
  }catch(err){if(version!==sessionVersion)return;status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
 });
+
 
 
 
