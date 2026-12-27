@@ -9,7 +9,8 @@ let memberName='', currentUid='', stopMember=null, sessionGeneration=0;
 function sorted(snap){return [...snap.docs].sort((a,b)=>(b.data().createdAt?.toMillis?.()??b.data().publishedAt?.toMillis?.()??0)-(a.data().createdAt?.toMillis?.()??a.data().publishedAt?.toMillis?.()??0))}
 function dateOf(ts){return ts?.toDate?.().toLocaleDateString()||''}
 function taleCard(d,ts){const entry=make('article',undefined,'letter');entry.append(make('h3',d.title),make('p',d.byline+' · '+d.category+' · '+dateOf(ts),'muted'),make('p',d.story,'story-copy'));return entry}
-onSnapshot(col('talesPublished'),snap=>{const list=$('published');list.replaceChildren();for(const i of sorted(snap))list.append(taleCard(i.data(),i.data().publishedAt));if(!snap.size)list.append(make('p','No tales have yet been approved. The first chapter awaits.','muted'))},()=>{$('published').textContent='Approved tales are currently unavailable. Please try again later.'});
+let followedTaleLink=false;
+onSnapshot(col('talesPublished'),snap=>{const list=$('published');list.replaceChildren();for(const i of sorted(snap)){const d=i.data(),card=taleCard(d,d.publishedAt);if(d.title==='The Great Christmas Calamity of 2026'&&d.byline==='The Duke of Blarney'&&!$('the-great-christmas-calamity-of-2026'))card.id='the-great-christmas-calamity-of-2026';list.append(card)}const featured=$('the-great-christmas-calamity-of-2026');if(!followedTaleLink&&featured&&location.hash==='#'+featured.id){followedTaleLink=true;requestAnimationFrame(()=>featured.scrollIntoView({block:'start'}))}if(!snap.size)list.append(make('p','No tales have yet been approved. The first chapter awaits.','muted'))},()=>{$('published').textContent='Approved tales are currently unavailable. Please try again later.'});
 function clearPrivate(){memberName=currentUid='';$('memberForms').hidden=true;$('dukePanel').hidden=true;$('myLetters').replaceChildren();$('taleQueue').replaceChildren();$('petitionQueue').replaceChildren();$('taleForm').reset();$('petitionForm').reset();for(const id of ['tStatus','pStatus','officeStatus'])$(id).textContent=''}
 function enableMember(user,name){currentUid=user.uid;memberName=name;$('memberForms').hidden=false;$('signIn').hidden=true;$('authStatus').textContent='Signed in as '+name+'.';loadMine().catch(()=>{$('myLetters').textContent='Unable to load submissions.'})}
 observeAuth(async user=>{
@@ -50,3 +51,4 @@ async function loadDesk(){
  }catch{$('officeStatus').textContent='The review desk could not load. Check whether secure submission rules have been deployed.'}
 }
 $('refreshQueue').onclick=loadDesk;
+
