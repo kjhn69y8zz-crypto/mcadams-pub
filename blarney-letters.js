@@ -21,7 +21,7 @@ function addMadmanGif(card,story){
  copy.replaceWith(before,figure,after);
 }
 let followedTaleLink=false;
-onSnapshot(col('talesPublished'),snap=>{const list=$('published');list.replaceChildren();for(const i of sorted(snap)){const d=i.data(),card=taleCard(d,d.publishedAt);if(d.title==='The Great Christmas Calamity of 2026'&&d.byline==='The Duke of Blarney'&&!$('the-great-christmas-calamity-of-2026')){card.id='the-great-christmas-calamity-of-2026';addMadmanGif(card,d.story)}list.append(card)}const featured=$('the-great-christmas-calamity-of-2026');if(!followedTaleLink&&featured&&location.hash==='#'+featured.id){followedTaleLink=true;requestAnimationFrame(()=>featured.scrollIntoView({block:'start'}))}if(!snap.size)list.append(make('p','No tales have yet been approved. The first chapter awaits.','muted'))},()=>{$('published').textContent='Approved tales are currently unavailable. Please try again later.'});
+onSnapshot(col('talesPublished'),snap=>{const list=$('published');list.replaceChildren();for(const i of sorted(snap)){const d=i.data(),card=taleCard(d,d.publishedAt);if(d.title==='The Great Christmas Calamity of 2026'&&d.byline==='The Duke of Blarney'&&!$('first-tall-tale')){card.id='first-tall-tale';card.setAttribute('aria-label','First Tall Tale by the Duke of Blarney');card.querySelector('h3').remove();addMadmanGif(card,d.story)}list.append(card)}const featured=$('first-tall-tale');if(!followedTaleLink&&featured&&['#first-tall-tale','#the-great-christmas-calamity-of-2026'].includes(location.hash)){followedTaleLink=true;requestAnimationFrame(()=>featured.scrollIntoView({block:'start'}))}if(!snap.size)list.append(make('p','No tales have yet been approved. The first chapter awaits.','muted'))},()=>{$('published').textContent='Approved tales are currently unavailable. Please try again later.'});
 function clearPrivate(){memberName=currentUid='';$('memberForms').hidden=true;$('dukePanel').hidden=true;$('myLetters').replaceChildren();$('taleQueue').replaceChildren();$('petitionQueue').replaceChildren();$('taleForm').reset();$('petitionForm').reset();for(const id of ['tStatus','pStatus','officeStatus'])$(id).textContent=''}
 function enableMember(user,name){currentUid=user.uid;memberName=name;$('memberForms').hidden=false;$('signIn').hidden=true;$('authStatus').textContent='Signed in as '+name+'.';loadMine().catch(()=>{$('myLetters').textContent='Unable to load submissions.'})}
 observeAuth(async user=>{
@@ -62,5 +62,6 @@ async function loadDesk(){
  }catch{$('officeStatus').textContent='The review desk could not load. Check whether secure submission rules have been deployed.'}
 }
 $('refreshQueue').onclick=loadDesk;
+
 
 
