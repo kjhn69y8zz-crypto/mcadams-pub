@@ -204,6 +204,24 @@ jobs:
             await deny(updateDoc(entry(guest,fitid),{status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
             await ok(updateDoc(entry(owner,fitid),{status:'approved',ruling:'Accepted',reviewedAt:serverTimestamp()}));
             await deny(updateDoc(entry(owner,fitid),{minutes:120,status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
+            const familyFit='1'.repeat(64),familySocial='2'.repeat(64),familyOut='3'.repeat(64);
+            const solo={participantUids:['guest'],participantNames:['Test Member']};
+            await deny(setDoc(entry(guest,familyFit),{...timed(),...solo,familyCompanion:'true'}));
+            await deny(setDoc(entry(guest,familyFit),{...data(),familyCompanion:true}));
+            await ok(setDoc(entry(guest,familyFit),{...timed(),...solo,familyCompanion:true}));
+            await deny(getDoc(entry(other,familyFit)));
+            await deny(updateDoc(entry(guest,familyFit),{familyCompanion:false}));
+            await deny(updateDoc(entry(owner,familyFit),{familyCompanion:false,status:'approved',ruling:'',reviewedAt:serverTimestamp()}));
+            await ok(updateDoc(entry(owner,familyFit),{status:'approved',ruling:'Accepted',reviewedAt:serverTimestamp()}));
+            await ok(setDoc(entry(guest,familyOut),{...timed('adventure'),...solo,familyCompanion:true}));
+            const oneAttendee={...social(),...solo,hosts:[]};
+            await deny(setDoc(entry(guest,familySocial),oneAttendee));
+            await deny(setDoc(entry(guest,familySocial),{...oneAttendee,familyCompanion:false}));
+            await deny(setDoc(entry(anon,familySocial),{...oneAttendee,familyCompanion:true}));
+            await ok(setDoc(entry(guest,familySocial),{...oneAttendee,familyCompanion:true}));
+            await deny(getDoc(entry(other,familySocial)));
+            await ok(updateDoc(entry(owner,familySocial),{status:'approved',ruling:'Accepted',reviewedAt:serverTimestamp()}));
+            console.log('PASS: family companions qualify without membership, while records remain private and review remains Duke-only.');
             console.log('PASS: solo and shared activities, bounded duration, private records and Duke-only review.');
 
             await deny(setDoc(entry(other,sid),{...social(),authorUid:'other'}));
@@ -218,4 +236,5 @@ jobs:
           } finally {await env.cleanup();}
           EOF
           npx firebase emulators:exec --only firestore --project demo-mcadams-pub --config firebase.test.json 'node club-rules-test.mjs'
+
 
