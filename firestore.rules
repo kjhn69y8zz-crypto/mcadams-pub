@@ -96,6 +96,56 @@ service cloud.firestore {
         && request.resource.data.status in ['approved','declined']
         && request.resource.data.reviewedAt == request.time;
     }
+    // Public names-only houses; applications remain private and require Duke review.
+    match /houses/{id} {
+      allow read: if true;
+      allow create, update: if owner() && id.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['name','memberUids'])
+        && request.resource.data.keys().hasAll(['name','memberUids'])
+        && bounded(request.resource.data.name,3,80)
+        && request.resource.data.name.matches('^[^@]+$')
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() <= 100
+        && request.resource.data.memberUids.toSet().size() == request.resource.data.memberUids.size();
+    }
+    match /houseRequests/{id} {
+      allow read: if owner();
+      allow create: if id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['authorUid','action','name','houseId','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','action','name','houseId','consent','status','createdAt'])
+        && bounded(request.resource.data.authorUid,1,128)
+        && exists(rosterPath(request.resource.data.authorUid))
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.action == 'create'
+              && bounded(request.resource.data.name,3,80)
+              && request.resource.data.name.matches('^[^@]+$')
+              && request.resource.data.houseId == '')
+            || (request.resource.data.action in ['join','leave']
+              && request.resource.data.name == ''
+              && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+              && exists(/databases/$(database)/documents/houses/$(request.resource.data.houseId))));
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined']
+        && request.resource.data.reviewedAt == request.time;
+    }
+    match /houseStandings/{id} {
+      allow read: if true;
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['houseId','season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.keys().hasAll(['houseId','season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+        && exists(/databases/$(database)/documents/houses/$(request.resource.data.houseId))
+        && id.matches('^[a-f0-9]{64}_[0-9]{4}$')
+        && request.resource.data.season is int
+        && request.resource.data.summary is map
+        && request.resource.data.cup is list && request.resource.data.cup.size() <= 500
+        && request.resource.data.divisions is list && request.resource.data.divisions.size() <= 100
+        && request.resource.data.groups is list && request.resource.data.groups.size() <= 500
+        && request.resource.data.publishedAt == request.time;
+    }
     match /publicStandings/{season} {
       allow read: if true;
       allow create, update: if owner()
