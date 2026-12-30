@@ -46,8 +46,8 @@ jobs:
           assert.equal(house.cup.find(x=>x.name==='Alice').played,2);
           assert.equal(house.cup.find(x=>x.name==='Alice').wins,1);
           assert.equal(house.cup.find(x=>x.name==='Bob').played,1);
-          assert.equal(house.cup.find(x=>x.name==='Alice').fitnessScore,10);
-          assert.equal(full.cup.find(x=>x.name==='Alice').fitnessScore,5);
+          assert.equal(house.cup.find(x=>x.name==='Alice').fitnessScore,7.5);
+          assert.equal(full.cup.find(x=>x.name==='Alice').fitnessScore,3.75);
           assert.equal(overlap.cup.find(x=>x.name==='Alice').played,2);
           assert.equal(score(2027,entries,new Set()).summary.games,0);
           assert.ok(!JSON.stringify(house).includes('private@example.com'));
@@ -60,6 +60,25 @@ jobs:
           roster.delete('kid');
           assert.equal(score(2027,[fit('kid',40)],new Set(['a','kid'])).cup.length,0);
           console.log('PASS: participant receives credit, non-participating guardian does not, withdrawn alias excluded.');
+          // A single win has only 3 performance points; everyone can rank without 10 games.
+          const single=score(2027,[game(['a','b'],'a')]);
+          assert.equal(single.scoringVersion,2);
+          assert.equal(single.cup.find(x=>x.name==='Alice').performance,3);
+          assert.equal(single.cup.find(x=>x.name==='Alice').participation,0.6);
+          assert.equal(single.cup.find(x=>x.name==='Alice').qualified,true);
+          const ten=score(2027,Array.from({length:10},()=>game(['a','b'],'a')));
+          assert.equal(ten.cup.find(x=>x.name==='Alice').gameScore,36);
+          const fifty=score(2027,Array.from({length:50},()=>game(['a','b'],'a')));
+          assert.equal(fifty.cup.find(x=>x.name==='Alice').gameScore,60);
+          const gathering={date:'2027-01-01',status:'approved',type:'social',participantUids:['a','b'],organizers:['a'],hosts:['a']};
+          const fellowship=score(2027,[gathering]);
+          assert.equal(fellowship.cup.find(x=>x.name==='Alice').social,1);
+          assert.equal(fellowship.cup.find(x=>x.name==='Bob').social,1);
+          assert.equal(fellowship.cup.find(x=>x.name==='Alice').socialScore,10);
+          assert.equal(score(2027,[fit('a',20)]).cup[0].total,15);
+          const outdoors=score(2027,[{...fit('a',60),type:'adventure'}]);
+          assert.equal(outdoors.cup[0].adventureScore,15);
+          console.log('PASS: revised 60/15/15/10 scoring and equal fellowship credit, no minimum to rank.');
           EOF
           node house-scoring-test.cjs
       - name: Exercise rules against an isolated demo project
@@ -403,6 +422,31 @@ jobs:
             await deny(setDoc(entry(anon,'7'.repeat(64)),childReport()));
             await deny(getDoc(entry(anon,childEntry)));
             console.log('PASS: parent-managed participant requests and withdrawal, alias-only publication, no Book signature, child-only guarded report, no public parent association.');
+            // House traditions requests are private until the Duke publishes the text.
+            const traditionId='T'.repeat(20),tradition=db=>ref(db,'houseTraditionRequests',traditionId);
+            const traditionData=()=>({houseId:hid,authorUid:requestId,traditions:'Christmas champion prize.\nWeekly board games.',consent:true,status:'pending',createdAt:serverTimestamp()});
+            await deny(setDoc(tradition(anon),{...traditionData(),authorUid:'third'}));
+            await deny(setDoc(tradition(anon),{...traditionData(),traditions:'mail@example.com'}));
+            await deny(setDoc(tradition(anon),{...traditionData(),consent:false}));
+            await ok(setDoc(tradition(anon),traditionData()));
+            await deny(getDoc(tradition(anon)));
+            await deny(getDocs(collection(anon,'houseTraditionRequests')));
+            await deny(updateDoc(house(anon),{traditions:'Unauthorized'}));
+            await deny(updateDoc(tradition(anon),{status:'approved',reviewedAt:serverTimestamp()}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(tradition(owner));await tx.get(house(owner));
+              tx.update(house(owner),{traditions:traditionData().traditions});
+              tx.update(tradition(owner),{status:'approved',reviewedAt:serverTimestamp()});
+            }));
+            assert.equal((await ok(getDoc(house(anon)))).data().traditions,traditionData().traditions);
+            // A stale v1 client cannot overwrite the revised version once published.
+            await ok(setDoc(projection(owner),{...summary(),scoringVersion:2}));
+            await deny(setDoc(projection(owner),summary()));
+            await ok(setDoc(houseProjection(owner),{...hp(),scoringVersion:2}));
+            await deny(setDoc(houseProjection(owner),hp()));
+            await deny(setDoc(houseProjection(anon),{...hp(),scoringVersion:2}));
+            console.log('PASS: private house traditions GUI requests and owner-only publish, revised projection version protected.');
+
 
 
 
