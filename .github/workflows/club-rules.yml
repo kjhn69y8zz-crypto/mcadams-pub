@@ -2,9 +2,9 @@ name: Test club privacy and public standings
 on:
   push:
     branches: [private-club-membership, main]
-    paths: [firestore.rules, club.js, '.github/workflows/club-rules.yml']
+    paths: [firestore.rules, club.js, blarney-ledger.js, blarney-ledger.html, '.github/workflows/club-rules.yml']
   pull_request:
-    paths: [firestore.rules, club.js, '.github/workflows/club-rules.yml']
+    paths: [firestore.rules, club.js, blarney-ledger.js, blarney-ledger.html, '.github/workflows/club-rules.yml']
 permissions:
   contents: read
 jobs:
@@ -22,6 +22,40 @@ jobs:
           java-version: '21'
       - name: Install test dependencies
         run: npm install --no-save --package-lock=false firebase@11.10.0 @firebase/rules-unit-testing@4.0.1 firebase-tools@14.0.0
+      - name: Exercise house scoring using the live scoring function
+        run: |
+          cat > house-scoring-test.cjs <<'EOF'
+          const {readFileSync}=require('node:fs'),assert=require('node:assert/strict');
+          const source=readFileSync('blarney-ledger.js','utf8');
+          const line=prefix=>{const result=source.split('\n').find(s=>s.startsWith(prefix));assert.ok(result,prefix);return result};
+          const block=(start,end)=>{const a=source.indexOf(start),b=source.indexOf(end,a);assert.ok(a>=0&&b>a);return source.slice(a,b)};
+          const roster=new Map([['a','Alice'],['b','Bob'],['c','Cora'],['d','Drew']]);
+          const score=new Function('roster','serverTimestamp',[
+           block('const gameCatalog=','const otherGame='),
+           ...['const timed=','const kindLabel=','function sharedActivity(','function credits(','function norm(','function getPoints(','function resultGroups(','function isTeamGame(','function gameVariant(','const seasonYear=','const gameDivisions=','function gameDivision('].map(line),
+           block('function competitiveCupScore(','function drawCup('),
+           block('const safePublicLabel=','let publishing='),
+           'return publicSeason;'
+          ].join('\n'))(roster,()=>null);
+          const game=(participants,winner,status='approved')=>({date:'2026-12-25',status,type:'game',classification:'official',title:'English darts',variant:'',participantUids:participants,participantNames:participants.map(x=>roster.get(x)),places:Object.fromEntries(participants.map(x=>[x,x===winner?1:2])),notes:'private@example.com'});
+          const fit=(uid,minutes)=>({date:'2027-01-01',status:'approved',type:'fitness',participantUids:[uid],minutes});
+          const entries=[game(['a','b'],'a'),game(['a','c'],'c'),game(['c','d'],'d'),game(['b','c'],'b','submitted'),fit('a',20),fit('b',40),fit('c',80)];
+          const full=score(2027,entries),house=score(2027,entries,new Set(['a','b'])),overlap=score(2027,entries,new Set(['a','c']));
+          assert.equal(full.summary.games,3);assert.equal(house.summary.games,2);assert.equal(overlap.summary.games,3);
+          assert.deepEqual(house.cup.map(x=>x.name).sort(),['Alice','Bob']);
+          assert.equal(house.cup.find(x=>x.name==='Alice').played,2);
+          assert.equal(house.cup.find(x=>x.name==='Alice').wins,1);
+          assert.equal(house.cup.find(x=>x.name==='Bob').played,1);
+          assert.equal(house.cup.find(x=>x.name==='Alice').fitnessScore,10);
+          assert.equal(full.cup.find(x=>x.name==='Alice').fitnessScore,5);
+          assert.equal(overlap.cup.find(x=>x.name==='Alice').played,2);
+          assert.equal(score(2027,entries,new Set()).summary.games,0);
+          assert.ok(!JSON.stringify(house).includes('private@example.com'));
+          assert.ok(!JSON.stringify(house).includes('Cora'));
+          assert.ok(house.groups.every(g=>g.rows.every(x=>['Alice','Bob'].includes(x.name))));
+          console.log('PASS: actual scoring function, cross-house games, overlapping houses, pending exclusion, private fields and within-house normalization.');
+          EOF
+          node house-scoring-test.cjs
       - name: Exercise rules against an isolated demo project
         run: |
           printf '%s\n' '{"firestore":{"rules":"firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > firebase.test.json
@@ -269,6 +303,50 @@ jobs:
             await ok(setDoc(projection(owner),summary()));
             await ok(getDoc(projection(anon)));
             console.log('PASS: no-login application, Duke approval, names-only roster, write-only reporting and public aggregate standings.');
+            // Houses use the existing member roster, but applications and their status are private.
+            const hid='a'.repeat(64),hid2='b'.repeat(64);
+            const house=(db,id=hid)=>ref(db,'houses',id);
+            const houseRequest=(db,id='H'.repeat(20))=>ref(db,'houseRequests',id);
+            const reqData=()=>({authorUid:requestId,action:'create',name:'House of Test',houseId:'',consent:true,status:'pending',createdAt:serverTimestamp()});
+            await deny(setDoc(houseRequest(anon),{...reqData(),authorUid:'unknown'}));
+            await deny(setDoc(houseRequest(anon),{...reqData(),email:'secret@example.com'}));
+            await deny(setDoc(houseRequest(anon),{...reqData(),name:'secret@example.com'}));
+            await ok(setDoc(houseRequest(anon),reqData()));
+            await deny(getDoc(houseRequest(anon)));
+            await deny(getDocs(collection(anon,'houseRequests')));
+            await deny(updateDoc(houseRequest(anon),{status:'approved',reviewedAt:serverTimestamp()}));
+            await deny(setDoc(house(anon),{name:'House of Test',memberUids:[requestId]}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(houseRequest(owner));await tx.get(house(owner));
+              tx.set(house(owner),{name:'House of Test',memberUids:[requestId]});
+              tx.update(houseRequest(owner),{status:'approved',reviewedAt:serverTimestamp()});
+            }));
+            assert.deepEqual((await ok(getDoc(house(anon)))).data(),{name:'House of Test',memberUids:[requestId]});
+            await deny(setDoc(house(owner,hid2),{name:'House of Test',memberUids:[requestId],email:'secret@example.com'}));
+            await deny(setDoc(house(owner,hid2),{name:'House of Test',memberUids:[requestId,requestId]}));
+            const joinId='J'.repeat(20),leaveId='L'.repeat(20);
+            await ok(setDoc(houseRequest(anon,joinId),{...reqData(),authorUid:'other',action:'join',name:'',houseId:hid}));
+            await deny(updateDoc(house(anon),{memberUids:[requestId,'other']}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(houseRequest(owner,joinId));await tx.get(house(owner));
+              tx.update(house(owner),{memberUids:[requestId,'other']});
+              tx.update(houseRequest(owner,joinId),{status:'approved',reviewedAt:serverTimestamp()});
+            }));
+            await ok(setDoc(house(owner,hid2),{name:'Another House',memberUids:[requestId]}));
+            await ok(setDoc(houseRequest(anon,leaveId),{...reqData(),action:'leave',name:'',houseId:hid2}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(houseRequest(owner,leaveId));await tx.get(house(owner,hid2));
+              tx.update(house(owner,hid2),{memberUids:[]});
+              tx.update(houseRequest(owner,leaveId),{status:'approved',reviewedAt:serverTimestamp()});
+            }));
+            const houseProjection=db=>ref(db,'houseStandings',hid+'_2027');
+            const hp=()=>({...summary(),houseId:hid});
+            await deny(setDoc(houseProjection(anon),hp()));
+            await deny(setDoc(houseProjection(owner),{...hp(),email:'secret@example.com'}));
+            await ok(setDoc(houseProjection(owner),hp()));
+            await ok(getDoc(houseProjection(anon)));
+            console.log('PASS: public houses, private requests, owner-only approvals and projections, joins and leaves.');
+
 
           } finally {await env.cleanup();}
           EOF
