@@ -375,8 +375,8 @@ function publicSeason(season,entries,houseMembers=null){
    const title=d.type==='social'?'The Good Craic · fellowship':timed(d)?kindLabel(d.type)+(d.type==='fitness'?' · fitness':' · outdoors'):d.title+(gameVariant(d)?' · '+gameVariant(d):' · Singles / individual');
    for(const uid of d.participantUids){
      if(!inHouse(uid))continue;
-     if(!cup.has(uid))cup.set(uid,{name:safePublicLabel(roster.get(uid)),played:0,wins:0,fitness:0,social:0,adventure:0});
-     const p=cup.get(uid),g=getRow(group(groups,title,d.type),uid);g.played++;
+     if(!cup.has(uid))cup.set(uid,{name:safePublicLabel(roster.get(uid)),played:0,wins:0,fitness:0,social:0,adventure:0,shared:0,fitnessEvents:0,outdoorEvents:0,socialEvents:0});
+     const p=cup.get(uid),g=getRow(group(groups,title,d.type),uid);g.played++;if(sharedActivity(d))p.shared++;if(d.type==='fitness')p.fitnessEvents++;if(d.type==='adventure')p.outdoorEvents++;if(d.type==='social')p.socialEvents++;
      if(d.type==='game'){const win=Number(d.places[uid]===1);p.played++;p.wins+=win;g.wins+=win;const v=getRow(group(divisions,gameDivision(d.title),'game'),uid);v.played++;v.wins+=win}
      else if(d.type==='social'){const points=getPoints(d,uid);p.social+=points;g.points+=points}
      else if(timed(d)){const points=credits(d);p[d.type]+=points;g.points+=points}
@@ -385,7 +385,7 @@ function publicSeason(season,entries,houseMembers=null){
  const rows=[...cup.values()],maximum=key=>Math.max(0,...rows.map(p=>p[key])),leaders={fitness:maximum('fitness'),social:maximum('social'),adventure:maximum('adventure')};
  for(const p of rows){const score=competitiveCupScore(p.played,p.wins);p.performance=score.performance;p.participation=score.participation;p.qualified=true;p.gameScore=score.total;p.fitnessScore=leaders.fitness?p.fitness/leaders.fitness*15:0;p.socialScore=leaders.social?p.social/leaders.social*10:0;p.adventureScore=leaders.adventure?p.adventure/leaders.adventure*15:0;p.total=p.gameScore+p.fitnessScore+p.socialScore+p.adventureScore}
  const pack=map=>[...map.values()].map(g=>({title:g.title,kind:g.kind,rows:[...g.rows.values()]}));
- return {season,scoringVersion:2,summary:{games:approved.filter(x=>x.type==='game').length,gatherings:approved.filter(x=>x.type==='social').length,activities:approved.filter(timed).length},cup:rows,divisions:pack(divisions),groups:pack(groups),publishedAt:serverTimestamp()};
+ return {season,scoringVersion:2,summary:{games:approved.filter(x=>x.type==='game').length,gatherings:approved.filter(x=>x.type==='social').length,activities:approved.filter(timed).length,shared:approved.filter(sharedActivity).length,fitness:approved.filter(d=>d.type==='fitness').length,outdoors:approved.filter(d=>d.type==='adventure').length},cup:rows,divisions:pack(divisions),groups:pack(groups),publishedAt:serverTimestamp()};
 }
 let publishing=false;
 async function publishPublicStandings(manual=false){
@@ -617,6 +617,32 @@ function listenFamily(version){
  }
 }
 function houseUrl(id){const url=new URL('blarney-ledger.html',location.href);url.searchParams.set('house',id);url.hash='standings';return url.toString()}
+const awardLabels={cup:'Official Blarney Cup',wins:'Most game wins',games:'Most games played',together:'Most shared activities',custom:'Custom house points',family:'Family decides together',none:'No champion — just celebrate'};
+function parseHouseRules(text){
+ const match=String(text||'').match(/^House award: ([^\n]+)\nSchedule: ([^\n]*)\nCelebration: ([^\n]*)\nRecognition: ([^\n]*)\nPoints: (\d+),(\d+),(\d+),(\d+),(\d+)\n\n([\s\S]*)$/);
+ if(!match)return {method:'',schedule:'',celebration:'',reward:'',points:[1,2,1,1,1],text:String(text||'')};
+ return {method:Object.keys(awardLabels).find(k=>awardLabels[k]===match[1])||'',schedule:match[2],celebration:match[3],reward:match[4],points:match.slice(5,10).map(Number),text:match[10]};
+}
+function syncAwardFields(){const custom=$('houseAwardMethod').value==='custom';$('houseCustomPoints').hidden=!custom;for(let i=0;i<5;i++)$('housePoint'+i).disabled=!custom}
+$('houseAwardMethod').onchange=syncAwardFields;
+function loadHouseRuleFields(text){const r=parseHouseRules(text);$('houseAwardMethod').value=r.method;$('houseSchedule').value=r.schedule;$('houseCelebration').value=r.celebration;$('houseReward').value=r.reward;$('traditionsText').value=r.text;r.points.forEach((n,i)=>$('housePoint'+i).value=n);syncAwardFields()}
+function serializeHouseRules(){const method=$('houseAwardMethod').value,text=$('traditionsText').value.trim(),clean=id=>$(id).value.trim().replace(/[\r\n]+/g,' '),schedule=clean('houseSchedule'),celebration=clean('houseCelebration'),reward=clean('houseReward');if(!method&&!schedule&&!celebration&&!reward)return text;const points=Array.from({length:5},(_,i)=>Math.min(100,Math.max(0,Math.round(Number($('housePoint'+i).value)||0))));return 'House award: '+(awardLabels[method]||'Family decides together')+'\nSchedule: '+schedule+'\nCelebration: '+celebration+'\nRecognition: '+reward+'\nPoints: '+points.join(',')+'\n\n'+text}
+let yearKey='',yearContext=null;
+function renderHouseKeepsake(h,id,season,data){
+ const r=parseHouseRules(h.traditions),area=$('houseAwardResults');area.replaceChildren();
+ if(r.method){area.append(make('h4','House recognition · '+awardLabels[r.method]));
+ if(['none','family'].includes(r.method))area.append(make('p','Your family chooses how to celebrate, without an automatic individual award.'));
+ else if(!data||data.scoringVersion!==2)area.append(make('p','Awaiting published results.'));
+ else if(['custom','together'].includes(r.method)&&data.summary.shared==null)area.append(make('p','The Duke needs to refresh public standings to calculate this award.'));
+ else {const points=p=>r.method==='cup'?p.total:r.method==='games'?p.played:r.method==='wins'?p.wins:r.method==='together'?p.shared:p.played*r.points[0]+p.wins*r.points[1]+p.fitnessEvents*r.points[2]+p.outdoorEvents*r.points[3]+p.socialEvents*r.points[4];const list=data.cup.map(p=>({name:p.name,score:points(p)})).filter(p=>Number.isFinite(p.score)&&p.score>0).sort((a,b)=>b.score-a.score);if(!list.length)area.append(make('p','No qualifying results yet.'));else for(const row of list)area.append(make('p',(list.findIndex(x=>x.score===row.score)+1)+'. '+row.name+' — '+Number(row.score.toFixed(2))));}}
+ const counts=$('yearCounts');counts.replaceChildren();
+ const stats=data?.summary;const labels=[['games','Games'],['gatherings','Gatherings'],['fitness','Fitness activities'],['outdoors','Outdoor adventures'],['shared','Shared activities']];
+ for(const [k,label] of labels)counts.append(make('p',label+': '+(stats?.[k]??'Awaiting refresh')));
+ yearContext={name:h.name,season,labels,stats};const key='blarney-yearbook:'+id+':'+season;if(key===yearKey)return;yearKey=key;
+ let saved={};try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch{}for(const k of ['Recognition','Memory','Tale'])$('year'+k).value=saved[k]||'';$('yearStatus').textContent='';
+}
+$('yearSave').onclick=()=>{if(!yearKey)return;try{localStorage.setItem(yearKey,JSON.stringify(Object.fromEntries(['Recognition','Memory','Tale'].map(k=>[k,$('year'+k).value]))));$('yearStatus').textContent='Saved on this device.'}catch{$('yearStatus').textContent='Could not save. You can still print your keepsake.'}};
+$('yearPrint').onclick=()=>{if(!yearContext)return;const w=window.open('','_blank');if(!w){$('yearStatus').textContent='Allow pop-ups to print your keepsake.';return}w.document.title='A Year of Blarney';const root=w.document.body;root.style.cssText='font:18px Georgia,serif;max-width:720px;margin:45px auto;padding:24px;color:#173c32';function add(tag,t){const node=w.document.createElement(tag);node.textContent=t;node.style.whiteSpace='pre-wrap';root.append(node)}add('h1','A Year of Blarney · '+yearContext.season);add('h2',yearContext.name);for(const [k,label] of yearContext.labels)add('p',label+': '+(yearContext.stats?.[k]??'Awaiting refresh'));for(const [k,label] of [['Recognition','Family recognition'],['Memory','Favorite memory'],['Tale','Tallest tale']]){add('h3',label);add('p',$('year'+k).value||'—')}add('h3','And our bonds outlast the game!');w.print()};
 function renderHouseProfile(){
  if(embeddedReport)return;
  const id=$('houseScope').value,h=houses.get(id);$('houseProfile').hidden=!h;
@@ -627,7 +653,7 @@ function renderHouseProfile(){
  $('houseProfileTraditions').textContent=h.traditions||'This house has not published its own traditions or rules yet.';
  $('houseProfileLink').href=houseUrl(id);
  replaceOptions($('traditionsAuthor'),'Choose your name…',h.memberUids.filter(uid=>signedRoster.has(uid)).map(uid=>[uid,signedRoster.get(uid)]));
- if(profileFormId!==id){profileFormId=id;$('traditionsText').value=h.traditions||'';$('traditionsConsent').checked=false;$('traditionsStatus').textContent='';$('houseRulesDetails').open=false}
+ if(profileFormId!==id){$('houseAwardResults').replaceChildren();$('yearCounts').replaceChildren();yearKey='';yearContext=null;for(const k of ['Recognition','Memory','Tale'])$('year'+k).value='';profileFormId=id;loadHouseRuleFields(h.traditions||'');$('traditionsConsent').checked=false;$('traditionsStatus').textContent='';$('houseRulesDetails').open=false}
  syncTraditionsForm();
 }
 function syncTraditionsForm(){
@@ -637,7 +663,7 @@ function syncTraditionsForm(){
 $('traditionsAuthor').onchange=syncTraditionsForm;
 $('traditionsRequest').onsubmit=async e=>{
  e.preventDefault();if(traditionsBusy)return;
- const houseId=$('houseScope').value,authorUid=$('traditionsAuthor').value,traditions=$('traditionsText').value.trim();
+ const houseId=$('houseScope').value,authorUid=$('traditionsAuthor').value,traditions=serializeHouseRules();
  const msg=t=>$('traditionsStatus').textContent=t;
  if(!houses.get(houseId)?.memberUids.includes(authorUid)||!signedRoster.has(authorUid)||!$('traditionsConsent').checked)return;
  if(traditions.length>2000||traditions.includes('@')){msg('Use up to 2,000 characters without email addresses or other identifying details.');return}
@@ -694,7 +720,7 @@ function drawPublicStandings(){
  }
  const rowsForScope=houseId?(owner?[...new Set([currentSeason(),...all.filter(x=>typeof x.date==='string').map(x=>seasonYear(x.date)).filter(y=>y>=2027&&y<=2200)])].map(year=>publicSeason(year,all,new Set(h?.memberUids||[]))):houseRows.filter(x=>x.houseId===houseId)):publicRows;
  const select=$('standingSeason'),now=currentSeason(),previous=Number(select.value)||now,years=[...new Set([now,...rowsForScope.map(x=>x.season)])].sort((a,b)=>b-a);select.replaceChildren(...years.map(y=>new Option(y+' season',String(y))));select.value=String(years.includes(previous)?previous:now);
- const data=rowsForScope.find(x=>x.season===Number(select.value));$('standingAccess').textContent=h?h.name+' · approved results only · category leaders calculated within the house.':'Club-wide standings · approved results only · no login required.';$('standingMode').textContent='The Duke approves results before they count.';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();const parent=$('cupStandings');parent.replaceChildren(make('h3','Provisional Blarney Cup standings'));
+ const data=rowsForScope.find(x=>x.season===Number(select.value));if(h)renderHouseKeepsake(h,houseId,Number(select.value),data);$('standingAccess').textContent=h?h.name+' · approved results only · category leaders calculated within the house.':'Club-wide standings · approved results only · no login required.';$('standingMode').textContent='The Duke approves results before they count.';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();const parent=$('cupStandings');parent.replaceChildren(make('h3','Provisional Blarney Cup standings'));
  if(!data){parent.append(make('p','Standings have not yet been published for this season.'));jumpToHouses();jumpToStandings();return}
  const summary=$('standingSummary');for(const [n,label] of [[data.summary.games,'Approved games'],[data.summary.gatherings,'Approved gatherings'],[data.summary.activities,'Approved activities']]){const cell=make('div');cell.append(make('strong',String(n)),make('span',label));summary.append(cell)}
  if(data.scoringVersion!==2){parent.append(make('p','The revised scoring system is ready. The Duke needs to refresh public standings before the new scores appear.'));jumpToHouses();jumpToStandings();return}
