@@ -54,6 +54,12 @@ jobs:
           assert.ok(!JSON.stringify(house).includes('Cora'));
           assert.ok(house.groups.every(g=>g.rows.every(x=>['Alice','Bob'].includes(x.name))));
           console.log('PASS: actual scoring function, cross-house games, overlapping houses, pending exclusion, private fields and within-house normalization.');
+          roster.set('kid','Little Falcon');
+          const withKid=score(2027,[{...fit('kid',40),authorUid:'a',representedUid:'kid'}],new Set(['a','kid']));
+          assert.equal(withKid.cup.length,1);assert.equal(withKid.cup[0].name,'Little Falcon');assert.equal(withKid.cup[0].fitness,2);
+          roster.delete('kid');
+          assert.equal(score(2027,[fit('kid',40)],new Set(['a','kid'])).cup.length,0);
+          console.log('PASS: participant receives credit, non-participating guardian does not, withdrawn alias excluded.');
           EOF
           node house-scoring-test.cjs
       - name: Exercise rules against an isolated demo project
@@ -346,6 +352,58 @@ jobs:
             await ok(setDoc(houseProjection(owner),hp()));
             await ok(getDoc(houseProjection(anon)));
             console.log('PASS: public houses, private requests, owner-only approvals and projections, joins and leaves.');
+            // A parent-managed participant is never added to the Book or signed member directory.
+            const kidId='K'.repeat(20),kidRequest=db=>ref(db,'familyParticipantRequests',kidId);
+            const kidPrivate=db=>ref(db,'familyParticipants',kidId),kidPublic=db=>ref(db,'participantRoster',kidId);
+            const requestKid=()=>({authorUid:requestId,houseId:hid,action:'add',name:'Little Falcon',participantUid:'',consent:true,status:'pending',createdAt:serverTimestamp()});
+            await deny(setDoc(kidRequest(anon),{...requestKid(),consent:false}));
+            await deny(setDoc(kidRequest(anon),{...requestKid(),name:'kid@example.com'}));
+            await deny(setDoc(kidRequest(anon),{...requestKid(),birthdate:'2017-01-01'}));
+            await deny(setDoc(kidRequest(anon),{...requestKid(),authorUid:'third'}));
+            await ok(setDoc(kidRequest(anon),requestKid()));
+            await deny(getDoc(kidRequest(anon)));
+            await deny(getDocs(collection(anon,'familyParticipantRequests')));
+            await deny(setDoc(kidPublic(anon),{name:'Little Falcon'}));
+            await deny(updateDoc(kidRequest(anon),{status:'approved',reviewedAt:serverTimestamp()}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(kidRequest(owner));const h=await tx.get(house(owner));
+              tx.update(kidRequest(owner),{status:'approved',reviewedAt:serverTimestamp()});
+              tx.set(kidPrivate(owner),{name:'Little Falcon',parentUid:requestId,houseId:hid,status:'active',createdAt:serverTimestamp()});
+              tx.set(kidPublic(owner),{name:'Little Falcon'});
+              tx.update(house(owner),{memberUids:[...h.data().memberUids,kidId]});
+            }));
+            await deny(getDoc(kidPrivate(anon)));
+            await deny(getDocs(collection(anon,'familyParticipants')));
+            assert.deepEqual((await ok(getDoc(kidPublic(anon)))).data(),{name:'Little Falcon'});
+            assert.equal((await ok(getDoc(roster(anon,kidId)))).exists(),false);
+            assert.equal((await ok(getDoc(register(anon,kidId)))).exists(),false);
+            // Parent reports a child-only fitness session without awarding themselves credit.
+            const childReport=()=>({...timed(),authorUid:requestId,participantUids:[kidId],participantNames:['Little Falcon'],representedUid:kidId,unverifiedReport:true});
+            const childEntry='6'.repeat(64);
+            const noRepresented=childReport();delete noRepresented.representedUid;
+            await deny(setDoc(entry(anon,childEntry),noRepresented));
+            await deny(setDoc(entry(anon,childEntry),{...childReport(),representedUid:'other'}));
+            await deny(setDoc(entry(anon,childEntry),{...childReport(),authorUid:kidId}));
+            await ok(setDoc(entry(anon,childEntry),childReport()));
+            await deny(getDoc(entry(anon,childEntry)));
+            await ok(updateDoc(entry(owner,childEntry),{status:'approved',ruling:'Guardian verified',reviewedAt:serverTimestamp()}));
+            // Withdrawal keeps the raw historical record private, removes public alias and house association.
+            const removeKid=db=>ref(db,'familyParticipantRequests','W'.repeat(20));
+            await ok(setDoc(removeKid(anon),{...requestKid(),action:'withdraw',name:'',participantUid:kidId}));
+            await deny(getDoc(removeKid(anon)));
+            await deny(updateDoc(kidPrivate(anon),{status:'withdrawn',withdrawnAt:serverTimestamp()}));
+            await ok(runTransaction(owner,async tx=>{
+              await tx.get(removeKid(owner));await tx.get(kidPrivate(owner));const h=await tx.get(house(owner));
+              tx.update(removeKid(owner),{status:'approved',reviewedAt:serverTimestamp()});
+              tx.update(kidPrivate(owner),{status:'withdrawn',withdrawnAt:serverTimestamp()});
+              tx.delete(kidPublic(owner));
+              tx.update(house(owner),{memberUids:h.data().memberUids.filter(id=>id!==kidId)});
+            }));
+            assert.equal((await ok(getDoc(kidPublic(anon)))).exists(),false);
+            await deny(setDoc(entry(anon,'7'.repeat(64)),childReport()));
+            await deny(getDoc(entry(anon,childEntry)));
+            console.log('PASS: parent-managed participant requests and withdrawal, alias-only publication, no Book signature, child-only guarded report, no public parent association.');
+
 
 
           } finally {await env.cleanup();}
