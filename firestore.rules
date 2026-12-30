@@ -79,6 +79,37 @@ service cloud.firestore {
         && getAfter(memberPath(request.auth.uid)).data.inviteCode == code
         && getAfter(memberPath(request.auth.uid)).data.status == 'active');
     }
+    match /membershipRequests/{id} {
+      allow read: if owner();
+      allow create: if openBook() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','email','emailOptIn','accepted','status','createdAt'])
+        && request.resource.data.keys().hasAll(['name','email','emailOptIn','accepted','status','createdAt'])
+        && bounded(request.resource.data.name,2,80)
+        && bounded(request.resource.data.email,3,254)
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && request.resource.data.emailOptIn is bool
+        && request.resource.data.accepted == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined']
+        && request.resource.data.reviewedAt == request.time;
+    }
+    match /publicStandings/{season} {
+      allow read: if true;
+      allow create, update: if owner()
+        && season.matches('^[0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.keys().hasAll(['season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.season is int
+        && request.resource.data.summary is map
+        && request.resource.data.cup is list && request.resource.data.cup.size() <= 500
+        && request.resource.data.divisions is list && request.resource.data.divisions.size() <= 100
+        && request.resource.data.groups is list && request.resource.data.groups.size() <= 500
+        && request.resource.data.publishedAt == request.time;
+      allow delete: if owner();
+    }
     match /members/{uid} {
       allow get: if owner() || (verified() && uid == request.auth.uid);
       allow list: if owner();
@@ -97,10 +128,23 @@ service cloud.firestore {
             && validInvite(request.resource.data.inviteCode)
             && getAfter(invitePath(request.resource.data.inviteCode)).data.state == 'used'
             && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == uid));
+      allow create: if owner() && uid.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned','emailOptIn'])
+        && request.resource.data.keys().hasAll(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned','emailOptIn'])
+        && bounded(request.resource.data.name,2,80) && bounded(request.resource.data.email,3,254)
+        && request.resource.data.emailOptIn is bool
+        && request.resource.data.status == 'active' && request.resource.data.accepted == true
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.inviteCode == 'duke-approved' && request.resource.data.physicalSigned == false
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.status == 'approved'
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.name == request.resource.data.name
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.email == request.resource.data.email
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.emailOptIn == request.resource.data.emailOptIn;
       // Owner may record ceremonies or suspend access. Permanent expulsion
       // requires a future Council voting workflow, not a unilateral delete.
       allow update: if owner() && (
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['physicalSigned','physicalSignedAt'])
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && bounded(request.resource.data.name,2,80))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['physicalSigned','physicalSignedAt'])
           && request.resource.data.physicalSigned == true
           && request.resource.data.physicalSignedAt == request.time)
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusChangedAt'])
@@ -109,6 +153,12 @@ service cloud.firestore {
     }
     // Private submissions; public stories are a separate, explicitly approved copy.
     function clubSubmitter() { return owner() || activeMember(); }
+    function rosterPath(uid) { return /databases/$(database)/documents/ledgerRoster/$(uid); }
+    function rosterName(uid) { return get(rosterPath(uid)).data.name; }
+    function publicReporter(d) {
+      return d.get('unverifiedReport',false) == true && bounded(d.authorUid,1,128)
+        && exists(rosterPath(d.authorUid));
+    }
     function validByline(byline) {
       return byline == 'Anonymous member' || (owner() && byline == 'The Duke of Blarney')
         || (!owner() && byline == get(memberPath(request.auth.uid)).data.name);
@@ -119,12 +169,12 @@ service cloud.firestore {
       return value is string && value.size() >= min && value.size() <= max;
     }
     match /taleSubmissions/{id} {
-      allow read: if owner() || (activeMember() && resource.data.authorUid == request.auth.uid);
-      allow create: if clubSubmitter()
-        && request.resource.data.keys().hasOnly(['authorUid','byline','title','story','category','context','consent','status','createdAt'])
+      allow read: if owner();
+      allow create: if (clubSubmitter() || publicReporter(request.resource.data))
+        && request.resource.data.keys().hasOnly(['authorUid','byline','title','story','category','context','consent','status','createdAt','unverifiedReport'])
         && request.resource.data.keys().hasAll(['authorUid','byline','title','story','category','context','consent','status','createdAt'])
-        && request.resource.data.authorUid == request.auth.uid
-        && validByline(request.resource.data.byline)
+        && (publicReporter(request.resource.data) || (clubSubmitter() && request.resource.data.authorUid == request.auth.uid))
+        && (publicReporter(request.resource.data) ? (request.resource.data.byline == rosterName(request.resource.data.authorUid) || request.resource.data.byline == 'Anonymous member') : validByline(request.resource.data.byline))
         && bounded(request.resource.data.title, 3, 120)
         && bounded(request.resource.data.story, 10, 6000)
         && bounded(request.resource.data.context, 0, 500)
@@ -163,12 +213,12 @@ service cloud.firestore {
         && getAfter(talePath(id)).data.reviewedAt == request.time;
     }
     match /dukePetitions/{id} {
-      allow read: if owner() || (activeMember() && resource.data.authorUid == request.auth.uid);
-      allow create: if clubSubmitter()
-        && request.resource.data.keys().hasOnly(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt'])
+      allow read: if owner();
+      allow create: if (clubSubmitter() || publicReporter(request.resource.data))
+        && request.resource.data.keys().hasOnly(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt','unverifiedReport'])
         && request.resource.data.keys().hasAll(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt'])
-        && request.resource.data.authorUid == request.auth.uid
-        && validByline(request.resource.data.authorName) && request.resource.data.authorName != 'Anonymous member'
+        && (publicReporter(request.resource.data) || (clubSubmitter() && request.resource.data.authorUid == request.auth.uid))
+        && (publicReporter(request.resource.data) ? (request.resource.data.authorName == rosterName(request.resource.data.authorUid)) : validByline(request.resource.data.authorName)) && request.resource.data.authorName != 'Anonymous member'
         && request.resource.data.type in ['Rule review','Score or result review','Anomaly / suspected loophole','Fairness or conduct concern','Other']
         && bounded(request.resource.data.title, 3, 120)
         && bounded(request.resource.data.details, 10, 6000)
@@ -182,39 +232,39 @@ service cloud.firestore {
         && request.resource.data.reviewedAt == request.time
         && bounded(request.resource.data.response, 0, 1000);
     }
-    // Private signed-member directory. No emails or private membership fields.
+    // Names-only public directory. No emails or private membership fields.
     match /ledgerRoster/{uid} {
-      allow read: if clubSubmitter();
+      allow read: if true;
       allow create, update: if clubSubmitter()
         && request.resource.data.keys().hasOnly(['name'])
         && request.resource.data.keys().hasAll(['name'])
         && bounded(request.resource.data.name, 2, 80)
         && ((uid == request.auth.uid && activeMember()
-           && request.resource.data.name == get(memberPath(uid)).data.name)
+           && request.resource.data.name == getAfter(memberPath(uid)).data.name)
           || (owner() && (
             (uid == request.auth.uid && request.resource.data.name == 'Ignatius McAdams IV')
-            || (get(memberPath(uid)).data.status == 'active'
-                && get(memberPath(uid)).data.accepted == true
-                && request.resource.data.name == get(memberPath(uid)).data.name))));
+            || (getAfter(memberPath(uid)).data.status == 'active'
+                && getAfter(memberPath(uid)).data.accepted == true
+                && request.resource.data.name == getAfter(memberPath(uid)).data.name))));
       allow delete: if owner();
     }
 
     // The living Book is a separate, minimal projection of signed memberships.
     // It never contains email addresses, invitation tokens, or account status.
     match /bookRegister/{uid} {
-      allow read: if clubSubmitter();
+      allow read: if true;
       allow create, update: if (owner() || (activeMember() && uid == request.auth.uid))
         && request.resource.data.keys().hasOnly(['name','joinedAt'])
         && request.resource.data.keys().hasAll(['name','joinedAt'])
         && bounded(request.resource.data.name, 2, 80)
         && request.resource.data.joinedAt is timestamp
-        && get(memberPath(uid)).data.accepted == true
-        && request.resource.data.name == get(memberPath(uid)).data.name
-        && request.resource.data.joinedAt == get(memberPath(uid)).data.joinedAt;
+        && getAfter(memberPath(uid)).data.accepted == true
+        && request.resource.data.name == getAfter(memberPath(uid)).data.name
+        && request.resource.data.joinedAt == getAfter(memberPath(uid)).data.joinedAt;
     }
     // An honor is a ceremonial entry, not a modification of the competitive ledger.
     match /bookHonors/{id} {
-      allow read: if clubSubmitter();
+      allow read: if true;
       allow create: if owner()
         && request.resource.data.keys().hasOnly(['season','award','recipient','recordedAt'])
         && request.resource.data.keys().hasAll(['season','award','recipient','recordedAt'])
@@ -236,7 +286,7 @@ service cloud.firestore {
     match /ledgerEntries/{id} {
       function timedActivity(d) { return d.type in ['fitness','adventure']; }
       function validEntry(d) {
-        return d.keys().hasOnly(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt','minutes','familyCompanion'])
+        return d.keys().hasOnly(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt','minutes','familyCompanion','unverifiedReport'])
           && d.keys().hasAll(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt'])
           && d.type in ['game','social','fitness','adventure']
           && (!('familyCompanion' in d) || (d.familyCompanion is bool && d.type in ['social','fitness','adventure']))
@@ -259,13 +309,13 @@ service cloud.firestore {
                   && (d.participantUids.size() >= 2 || (d.classification == 'pending' && d.outsiders.size() > 0))
                   && d.organizers.size() == 0 && d.hosts.size() == 0
                   && d.places.keys().hasAll(d.participantUids) && d.places.keys().hasOnly(d.participantUids))))
-          && d.authorUid == request.auth.uid && (owner() || request.auth.uid in d.participantUids)
+          && ((publicReporter(d) && d.authorUid in d.participantUids) || (clubSubmitter() && d.get('unverifiedReport',false) == false && d.authorUid == request.auth.uid && (owner() || request.auth.uid in d.participantUids)))
           && d.status == 'submitted' && d.createdAt == request.time;
       }
-      // Member queries must be constrained to their own participant UID.
-      allow get, list: if owner() || (activeMember() && request.auth.uid in resource.data.participantUids);
+      // Raw Ledger entries are Duke-only; guests read aggregate publicStandings.
+      allow get, list: if owner();
       // Create-only for reporters. Existing records cannot be overwritten by a second report.
-      allow create: if clubSubmitter() && id.matches('^[a-f0-9]{64}$') && validEntry(request.resource.data);
+      allow create: if id.matches('^[a-f0-9]{64}$') && validEntry(request.resource.data);
       allow update: if owner()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','ruling','reviewedAt'])
         && request.resource.data.status in ['approved','history only','declined','duplicate']
@@ -273,7 +323,7 @@ service cloud.firestore {
         && request.resource.data.reviewedAt == request.time;
     }
     match /memberContent/{id} {
-      allow read: if owner() || activeMember();
+      allow read: if owner() || activeMember() || (id == 'bookOrder' && resource.data.keys().hasOnly(['priorityNames']));
       allow write: if owner();
     }
   }

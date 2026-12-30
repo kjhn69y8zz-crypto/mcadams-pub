@@ -8,21 +8,7 @@ const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.cla
 const ref=(col,id)=>doc(db,col,id);
 const size=5;
 // Read-only membership state for the welcome and games entry points.
-export function watchBookAccess(notify){
- let epoch=0,stopMember;
- return observeAuth(user=>{
-   const token=++epoch;stopMember?.();stopMember=null;
-   if(!user){notify('guest');return}
-   if(isOwner(user)){notify('member');return}
-   if(!user.emailVerified){notify('unverified');return}
-   notify('checking');
-   stopMember=onSnapshot(ref('members',user.uid),snap=>{
-     if(token!==epoch)return;
-     const m=snap.data();
-     notify(m?.status==='active'&&m.accepted===true&&m.email===user.email?'member':!snap.exists()?'new':'unverified');
-   },()=>{if(token===epoch)notify('error')});
- });
-}
+export function watchBookAccess(notify){notify('guest');return ()=>{};}
 export function mountRegister(root,founders){
  const founding=root.querySelector('#book-founding-spread'),living=root.querySelector('#book-living-spread'),note=root.querySelector('#book-access-note'),prev=root.querySelector('#book-prev'),next=root.querySelector('#book-next'),number=root.querySelector('#book-page-number'),editor=root.querySelector('#book-honor-editor');
  const access=root.closest('article').querySelector('#book-member-access');
@@ -31,12 +17,10 @@ export function mountRegister(root,founders){
  const authLink=()=>{const a=el('a','book-sign-in-link','Member sign-in →');a.href='club.html?return=book';return a};
  function showAccess(state){
    if(!access)return;
-   const title=el('h3','','Member access'),message=el('p'),link=authLink();link.className='pill';
-   if(state==='member'){title.textContent='Your name is already in the Book';message.textContent='You are signed in. Open the Book and turn its pages — no new signature is needed.';access.replaceChildren(title,message);return}
-   if(state==='checking'){message.textContent='Checking your sign-in and membership…';access.replaceChildren(title,message);return}
-   if(state==='guest'||state==='new'){title.textContent='Sign the Book of Blarney';message.textContent='New here? Sign the digital Book to become a member and participate in the Games. Membership is free. Already a member? Use your original account.';const join=el('a','book-entry-primary','Sign the Book →');join.href='club.html?join=1';link.textContent='Already signed? Member sign-in';link.className='book-sign-in-link';const actions=el('div','book-entry-actions');actions.append(join,link);access.replaceChildren(title,message,actions);return}
-   message.textContent=state==='error'?'Your membership could not be checked. Try signing in again or reload the page.':'This account does not have verified active membership. If you already signed the Book, use your original account or contact the Publican.';
-   link.textContent='Check or switch your account →';access.replaceChildren(title,message,link);
+   const title=el('h3','','The Book of Blarney'),message=el('p','','Already signed? No need to register again. The Book and standings are available without a login.');
+   const join=el('a','book-entry-primary','Sign the Book →');join.href='club.html?join=1';
+   const standings=el('a','book-sign-in-link','View standings →');standings.href='blarney-ledger.html#standings';
+   access.replaceChildren(title,message,join,standings);
  }
  showAccess('checking');
  const spreads=(items)=>Math.max(1,Math.ceil(items.length/(size*2)));
@@ -111,9 +95,9 @@ export function mountRegister(root,founders){
  });
  function stop(){unsubReg?.();unsubHonors?.();unsubReg=null;unsubHonors=null;authorized=false;owner=false;ready=false;regReady=false;honorReady=false;orderReady=false;priorityNames=[];entries=[];honors=[];view={kind:'founding',index:0};editor.replaceChildren();render()}
  function unlock(user,isDuke){
-   if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the private pages…';showAccess('member');
-   const update=()=>{if(token!==epoch||!root.isConnected)return;ready=regReady&&honorReady&&orderReady;if(ready){note.textContent='Private register · signed members only';render()}};
-   const fail=()=>{if(token!==epoch)return;stop();showAccess('error');note.textContent='The private pages are not available. Please sign in again or try later.';note.append(' ',authLink());};
+   if(authorized)return;authorized=true;owner=isDuke;const token=epoch;note.textContent='Opening the Book…';showAccess('member');
+   const update=()=>{if(token!==epoch||!root.isConnected)return;ready=regReady&&honorReady&&orderReady;if(ready){note.textContent='Living register · approved display names';render()}};
+   const fail=()=>{if(token!==epoch)return;stop();showAccess('error');note.textContent='The living register is temporarily unavailable. Try again later.';};
    unsubReg=onSnapshot(collection(db,'bookRegister'),snap=>{if(token!==epoch)return;entries=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(d=>d.name&&d.joinedAt&&!founderNames.has(normalize(d.name)));sortRegister();regReady=true;update()},fail);
    unsubHonors=onSnapshot(collection(db,'bookHonors'),snap=>{if(token!==epoch)return;honors=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.season-b.season||stamp(a.recordedAt)-stamp(b.recordedAt)||a.id.localeCompare(b.id));honorReady=true;update()},fail);
    getDoc(ref('memberContent','bookOrder')).then(snap=>{if(token!==epoch)return;const names=snap.data()?.priorityNames;priorityNames=typeof names==='string'?names.split('|').map(x=>x.trim()).filter(Boolean):[];sortRegister();orderReady=true;update()}).catch(()=>{if(token!==epoch)return;orderReady=true;update()});
@@ -124,16 +108,7 @@ export function mountRegister(root,founders){
    let batch=writeBatch(db),n=0;async function flush(){if(n){await batch.commit();batch=writeBatch(db);n=0}}
    for(const d of source.docs){const m=d.data(),prior=existing.get(d.id);if(m.accepted!==true||!m.name||!m.joinedAt||prior?.name===m.name&&stamp(prior.joinedAt)===stamp(m.joinedAt))continue;batch.set(ref('bookRegister',d.id),{name:m.name,joinedAt:m.joinedAt});if(++n>=350)await flush()}await flush();
  }
- const stopAuth=observeAuth(user=>{
-   ++epoch;unsubMember?.();unsubMember=null;stop();lastUser=user;
-   if(!user){showAccess('guest');note.replaceChildren('The founding pages are public. ',authLink());return}
-   if(isOwner(user)){unlock(user,true);return}
-   if(!user.emailVerified){showAccess('unverified');note.replaceChildren('Verified, signed membership is required. ',authLink());return}
-   const token=epoch;showAccess('checking');
-   unsubMember=onSnapshot(ref('members',user.uid),snap=>{if(token!==epoch)return;const m=snap.data();if(m?.status==='active'&&m.accepted===true&&m.email===user.email){
-     unlock(user,false);if(m.joinedAt)setDoc(ref('bookRegister',user.uid),{name:m.name,joinedAt:m.joinedAt}).catch(()=>{});
-   }else{stop();showAccess(!snap.exists()?'new':'unverified');note.replaceChildren('Only active signed members can view later pages. ',authLink())}},()=>{if(token!==epoch)return;stop();showAccess('error');note.replaceChildren('Unable to verify signed membership. ',authLink())});
- });
+ const stopAuth=observeAuth(user=>{++epoch;stop();unlock(user,isOwner(user));});
  const disconnect=new MutationObserver(()=>{if(!root.isConnected){++epoch;stopAuth();unsubMember?.();unsubReg?.();unsubHonors?.();disconnect.disconnect()}});disconnect.observe(document.body,{childList:true,subtree:true});
  render();
 }
