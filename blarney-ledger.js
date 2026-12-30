@@ -8,7 +8,7 @@ const status=m=>$('status').textContent=m,reportStatus=m=>$('reportStatus').text
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const displayDate=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const displayTime=()=>new Date().toTimeString().slice(0,5);
-let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
+let publicRows=[],publicReady=false,publishTimer=null;let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
 const pageSize=20,entryLimits=new Map();
 function updateSubmitAvailability(){$('submit').disabled=!$('type').value||!rosterReady||!entriesReady||submitting;}
 function updateLoadStatus(){const m=$('reportLoadStatus');m.textContent=!rosterReady?'Loading the signed member directory…':!entriesReady?'Checking for previously recorded results…':'';updateSubmitAvailability();}
@@ -265,7 +265,9 @@ function installRoster(next,version){
  if(version!==sessionVersion)return;
  const changed=next.size!==roster.size||[...next].some(([id,name])=>roster.get(id)!==name);
  roster=next;rosterReady=true;updateLoadStatus();
- if(changed||!$('people').children.length){renderRoster();const first=$('people').querySelector('.member');if(first&&!selectedPeople().length&&roster.has(user.uid)){first.value=user.uid;updateOptions()}if(entriesReady&&!embeddedReport){drawStandings();scheduleHistory(version)}}
+ const reporter=$('reporter'),old=reporter.value;reporter.replaceChildren(new Option('Choose your name…',''));for(const [uid,name] of [...next].sort((a,b)=>a[1].localeCompare(b[1])))reporter.add(new Option(name,uid));if(next.has(old))reporter.value=old;
+ if(owner)schedulePublish();
+ if(changed||!$('people').children.length){renderRoster();const first=$('people').querySelector('.member');if(first&&!selectedPeople().length&&roster.has(user?.uid)){first.value=user.uid;updateOptions()}if(entriesReady&&!embeddedReport){drawStandings();if(owner)scheduleHistory(version)}}
 }
 async function refreshRoster(version=sessionVersion,memberName,background=false){
  const data=await getDocs(collection(db,'ledgerRoster'));
@@ -297,7 +299,7 @@ function drawEntries(parent,list,review=false){
  for(const d of sortedEntries(list).slice(0,limit)){const row=make('article',undefined,'ledger-row'),label=kindLabel(d.type);row.append(make('h3',label+' · '+d.title),make('p',d.date+' · '+d.time+(d.round?' · '+d.round:'')+(gameVariant(d)?' · '+gameVariant(d):'')+' · '+d.status));
  const names=d.participantUids.map((uid,i)=>(roster.get(uid)||d.participantNames[i])+(d.type==='social'?' ('+getPoints(d,uid)+' '+(getPoints(d,uid)===1?'point':'points')+')':timed(d)?' ('+fmt(credits(d))+' credits)':' (place '+(d.places[uid]||'?')+')'));
  if(isTeamGame(d)){for(const [place,members] of resultGroups(d)){const item=make('div',undefined,'team-result');item.append(make('strong',teamLabel(place)),make('p',members.join(' & ')));row.append(item)}}else row.append(make('p',names.join(' · ')));if(timed(d))row.append(make('p',d.minutes+' minutes · '+(sharedActivity(d)?'shared (double credit)':'solo')));if(d.familyCompanion===true)row.append(make('p','Eligible unsigned family / partner companion included (no points awarded to the companion).'));if(d.score)row.append(make('p','Score: '+d.score));if(d.outsiders)row.append(make('p','Guests / outsiders: '+d.outsiders));if(d.notes)row.append(make('p',d.notes));if(d.ruling)row.append(make('p','Duke’s ruling: '+d.ruling));if(d.type==='game')row.append(make('p','Classification: '+d.classification,'muted'));
- if(review){const overlap=timed(d)?all.filter(x=>x.id!==d.id&&timed(x)&&['submitted','approved'].includes(x.status)&&timeOverlap(d,x)):[];if(overlap.length)row.append(make('p','Overlapping timed activity — review before approving: '+overlap.map(x=>x.title+' '+x.date+' '+x.time).join(', '),'muted'));const peers=all.filter(x=>x.id!==d.id&&x.status!=='duplicate'&&x.status!=='declined'&&x.type===d.type&&x.date===d.date&&norm(x.title)===norm(d.title)&&x.participantUids.some(u=>d.participantUids.includes(u)));if(peers.length)row.append(make('p','Possible related match(es) on the same date: '+peers.map(x=>x.time+(x.round?' '+x.round:'')).join(', '),'muted'));
+ if(review){if(d.unverifiedReport)row.append(make('p','No-login report · reporter identity not verified','muted'));const overlap=timed(d)?all.filter(x=>x.id!==d.id&&timed(x)&&['submitted','approved'].includes(x.status)&&timeOverlap(d,x)):[];if(overlap.length)row.append(make('p','Overlapping timed activity — review before approving: '+overlap.map(x=>x.title+' '+x.date+' '+x.time).join(', '),'muted'));const peers=all.filter(x=>x.id!==d.id&&x.status!=='duplicate'&&x.status!=='declined'&&x.type===d.type&&x.date===d.date&&norm(x.title)===norm(d.title)&&x.participantUids.some(u=>d.participantUids.includes(u)));if(peers.length)row.append(make('p','Possible related match(es) on the same date: '+peers.map(x=>x.time+(x.round?' '+x.round:'')).join(', '),'muted'));
  const inp=make('input');inp.maxLength=500;inp.placeholder='Optional ruling / explanation';inp.setAttribute('aria-label','Duke ruling for '+d.title);row.append(inp);
  for(const [txt,st] of [['Approve','approved'],['History only','history only'],['Reject','declined'],['Mark duplicate','duplicate']]){if(d.status===st)continue;const b=make('button',txt);b.type='button';b.onclick=async()=>{if(st==='approved'&&overlap.some(x=>x.status==='approved')){status('This overlaps an already approved fitness or outdoor activity. Resolve the duplicate first.');return}if(!confirm(txt+' this entry?'))return;b.disabled=true;try{await runTransaction(db,async tx=>{const rr=ref('ledgerEntries',d.id),snap=await tx.get(rr);if(!snap.exists())throw Error('Entry removed');tx.update(rr,{status:st,ruling:inp.value.trim(),reviewedAt:serverTimestamp()})})}catch{status('Ruling could not be saved.')}finally{b.disabled=false}};row.append(b)}
  }parent.append(row)}
@@ -316,12 +318,12 @@ function drawStandingTable(parent,title,rows,kind){
  const social=kind==='social',pointKind=kind!=='game',pointCols=social?['Events','Points']:['Activities','Credits'];
  const section=make('section');section.append(make('h3',title));const table=make('table',undefined,'standing-table'),head=make('thead'),hr=make('tr');
  table.setAttribute('role','table');head.setAttribute('role','rowgroup');hr.setAttribute('role','row');
- const columns=owner?['Rank','Member',...(pointKind?pointCols:['Played','Wins','Win %'])]:['Member',...(pointKind?pointCols:['Played','Wins','Win %'])];
+ const columns=['Rank','Member',...(pointKind?pointCols:['Played','Wins','Win %'])];
  for(const c of columns){const th=make('th',c);th.scope='col';th.setAttribute('role','columnheader');hr.append(th)}head.append(hr);table.append(head);
  const body=make('tbody'),rate=p=>p.wins/p.played;body.setAttribute('role','rowgroup');
  rows.sort((a,b)=>pointKind?(b.points-a.points||a.name.localeCompare(b.name)):(rate(b)-rate(a)||a.name.localeCompare(b.name)));
  let rank=0,previous=null;
- rows.forEach((p,i)=>{const score=pointKind?p.points:rate(p);if(previous===null||score!==previous)rank=i+1;previous=score;const tr=make('tr');const values=[...(owner?[String(rank)]:[]),p.name,...(pointKind?[String(p.played),fmt(p.points)]:[String(p.played),String(p.wins),Math.round(100*rate(p))+'%'])];values.forEach((v,i)=>{const cell=make('td',v);cell.dataset.label=columns[i];cell.setAttribute('role','cell');tr.append(cell)});tr.setAttribute('role','row');body.append(tr)});
+ rows.forEach((p,i)=>{const score=pointKind?p.points:rate(p);if(previous===null||score!==previous)rank=i+1;previous=score;const tr=make('tr');const values=[String(rank),p.name,...(pointKind?[String(p.played),fmt(p.points)]:[String(p.played),String(p.wins),Math.round(100*rate(p))+'%'])];values.forEach((v,i)=>{const cell=make('td',v);cell.dataset.label=columns[i];cell.setAttribute('role','cell');tr.append(cell)});tr.setAttribute('role','row');body.append(tr)});
  table.append(body);section.append(table);parent.append(section);
 }
 // Competitive Cup points use absolute targets, not the strongest member's record.
@@ -358,7 +360,53 @@ function drawDivisions(results){
  parent.append(make('p','Division results are separate for comparison; all matches are pooled for the single 50-point competitive Cup category.','muted'));
  for(const title of [...gameDivisions.map(g=>g[0]),'Other ratified games']){const g=groups.get(title);if(g?.size)drawStandingTable(parent,title,[...g.values()],'game')}
 }
+// Aggregate only approved scoring data. Never publish contact details, entry IDs, dates,
+// notes, participants' raw records, rulings, or pending submissions.
+const safePublicLabel=s=>String(s||'').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g,'[private]').slice(0,180);
+function publicSeason(season,entries){
+ const approved=entries.filter(d=>d.status==='approved'&&!(d.type==='game'&&d.classification==='friendly')&&seasonYear(d.date)===season);
+ const cup=new Map(),groups=new Map(),divisions=new Map();
+ function getRow(map,uid){if(!map.has(uid))map.set(uid,{name:safePublicLabel(roster.get(uid)||'Former member'),played:0,wins:0,points:0});return map.get(uid)}
+ function group(map,title,kind){if(!map.has(title))map.set(title,{title:safePublicLabel(title),kind,rows:new Map()});return map.get(title).rows}
+ for(const d of approved){
+   const title=d.type==='social'?'The Good Craic · fellowship':timed(d)?kindLabel(d.type)+(d.type==='fitness'?' · fitness':' · outdoors'):d.title+(gameVariant(d)?' · '+gameVariant(d):' · Singles / individual');
+   for(const uid of d.participantUids){
+     if(!roster.has(uid))continue;
+     if(!cup.has(uid))cup.set(uid,{name:safePublicLabel(roster.get(uid)),played:0,wins:0,fitness:0,social:0,adventure:0});
+     const p=cup.get(uid),g=getRow(group(groups,title,d.type),uid);g.played++;
+     if(d.type==='game'){const win=Number(d.places[uid]===1);p.played++;p.wins+=win;g.wins+=win;const v=getRow(group(divisions,gameDivision(d.title),'game'),uid);v.played++;v.wins+=win}
+     else if(d.type==='social'){const points=getPoints(d,uid);p.social+=points;g.points+=points}
+     else if(timed(d)){const points=credits(d);p[d.type]+=points;g.points+=points}
+   }
+ }
+ const rows=[...cup.values()],maximum=key=>Math.max(0,...rows.map(p=>p[key])),leaders={fitness:maximum('fitness'),social:maximum('social'),adventure:maximum('adventure')};
+ for(const p of rows){const score=competitiveCupScore(p.played,p.wins);p.performance=score.performance;p.participation=score.participation;p.qualified=score.qualifies;p.gameScore=p.qualified?score.total:0;p.fitnessScore=leaders.fitness?p.fitness/leaders.fitness*20:0;p.socialScore=leaders.social?p.social/leaders.social*20:0;p.adventureScore=leaders.adventure?p.adventure/leaders.adventure*10:0;p.total=p.gameScore+p.fitnessScore+p.socialScore+p.adventureScore}
+ const pack=map=>[...map.values()].map(g=>({title:g.title,kind:g.kind,rows:[...g.rows.values()]}));
+ return {season,summary:{games:approved.filter(x=>x.type==='game').length,gatherings:approved.filter(x=>x.type==='social').length,activities:approved.filter(timed).length},cup:rows,divisions:pack(divisions),groups:pack(groups),publishedAt:serverTimestamp()};
+}
+let publishing=false;
+async function publishPublicStandings(){
+ if(!owner||!entriesReady||!rosterReady)return;if(publishing){schedulePublish();return}publishing=true;
+ try{const years=[...new Set([currentSeason(),...all.map(x=>seasonYear(x.date)).filter(y=>y>=2027&&y<=2200)])];const batch=writeBatch(db);for(const year of years)batch.set(ref('publicStandings',String(year)),publicSeason(year,all));await batch.commit();$('rosterStatus').textContent='Public standings refreshed from approved results.'}catch(e){$('rosterStatus').textContent='Unable to publish public standings. Check the deployed rules and try again.'}finally{publishing=false}
+}
+function schedulePublish(){if(!owner||!entriesReady||!rosterReady)return;clearTimeout(publishTimer);publishTimer=setTimeout(publishPublicStandings,300)}
+$('publishStandings').onclick=publishPublicStandings;
+function drawPublicStandings(){
+ if(!publicReady||embeddedReport)return;
+ const select=$('standingSeason'),now=currentSeason(),previous=Number(select.value)||now,years=[...new Set([now,...publicRows.map(x=>x.season)])].sort((a,b)=>b-a);select.replaceChildren(...years.map(y=>new Option(y+' season',String(y))));select.value=String(years.includes(previous)?previous:now);
+ const data=publicRows.find(x=>x.season===Number(select.value));$('standingAccess').textContent='Club-wide standings · approved results only · no login required.';$('standingMode').textContent='The Duke approves results before they count.';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();const parent=$('cupStandings');parent.replaceChildren(make('h3','Provisional Blarney Cup standings'));
+ if(!data){parent.append(make('p','Standings have not yet been published for this season.'));return}
+ const summary=$('standingSummary');for(const [n,label] of [[data.summary.games,'Approved games'],[data.summary.gatherings,'Approved gatherings'],[data.summary.activities,'Approved activities']]){const cell=make('div');cell.append(make('strong',String(n)),make('span',label));summary.append(cell)}
+ const rows=data.cup.slice().sort((a,b)=>Number(b.qualified)-Number(a.qualified)||b.total-a.total||b.played-a.played||a.name.localeCompare(b.name));
+ if(!rows.length)parent.append(make('p','No approved results yet.'));
+ else{const columns=['Rank','Member','Games / 10','Win %','Game points / 50','Fitness / 20','Fellowship / 20','Outdoors / 10','Cup / 100'];const wrap=make('div',undefined,'cup-scroll'),table=make('table',undefined,'standing-table cup-table'),head=make('thead'),hr=make('tr');for(const col of columns)hr.append(make('th',col));head.append(hr);table.append(head);const body=make('tbody');let rank=0,last=null;
+ rows.forEach((p,i)=>{if(p.qualified&&(last===null||Math.abs(last-p.total)>1e-9))rank=i+1;if(p.qualified)last=p.total;const tr=make('tr');[p.qualified?String(rank):'—',p.name,p.played+' / 10',p.played?Math.round(100*p.wins/p.played)+'%':'—',p.qualified?fmt(p.gameScore):fmt(p.performance+p.participation)+' (progress)',fmt(p.fitnessScore),fmt(p.socialScore),fmt(p.adventureScore),p.qualified?fmt(p.total):'Not qualified'].forEach((v,i)=>{const cell=make('td',v);cell.dataset.label=columns[i];tr.append(cell)});body.append(tr)});table.append(body);wrap.append(table);parent.append(wrap)}
+ for(const g of data.divisions)drawStandingTable($('divisionTables'),g.title,g.rows.slice(),g.kind);
+ for(const g of data.groups)drawStandingTable($('standingTables'),g.title,g.rows.slice(),g.kind);
+ if(!standingJumped&&location.hash==='#standings'){standingJumped=true;requestAnimationFrame(()=>$('standings').scrollIntoView({block:'start'}))}
+}
 function drawStandings(){
+ if(!owner){drawPublicStandings();return}
  if(!entriesReady)return;
  const list=owner?all:my,seasonSelect=$('standingSeason'),now=currentSeason(),previous=Number(seasonSelect.value)||now,years=[...new Set([now,...list.filter(x=>x.date).map(x=>seasonYear(x.date)).filter(y=>y>=2027)])].sort((a,b)=>b-a);
  seasonSelect.replaceChildren();for(const y of years){const opt=make('option',`${y} season`);opt.value=String(y);seasonSelect.append(opt)}seasonSelect.value=String(years.includes(previous)?previous:now);
@@ -372,7 +420,7 @@ function drawStandings(){
  if(!embeddedReport&&!standingJumped&&location.hash==='#standings'){standingJumped=true;requestAnimationFrame(()=>$('standings').scrollIntoView({block:'start'}));}
 }
 $('standingSeason').onchange=drawStandings;$('standingPreview').onchange=drawStandings;
-function syncStandingSignIn(){const target=location.hash==='#standings'?'standings':'ledger';$('memberSigninLink').href='club.html?return='+target;}
+function syncStandingSignIn(){$('memberSigninLink').href='club.html?admin=1';}
 syncStandingSignIn();window.addEventListener('hashchange',syncStandingSignIn);
 function scheduleHistory(version=sessionVersion){
  if(embeddedReport)return;
@@ -389,7 +437,7 @@ function listen(version){
    if(version!==sessionVersion||snap.metadata.fromCache)return;
    const entries=snap.docs.map(x=>({id:x.id,...x.data()}));
    if(owner){all=entries;my=all.filter(d=>d.participantUids.includes(user.uid))}else my=entries;
-   entriesReady=true;refreshGameTitles();updateLoadStatus();
+   entriesReady=true;refreshGameTitles();updateLoadStatus();if(owner)schedulePublish();
    if(!embeddedReport){drawStandings();scheduleHistory(version)}
  },()=>{if(version!==sessionVersion)return;entriesReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to check existing results. Reload the Ledger before submitting.';status('Unable to load the secure ledger entries.');$('cupStandings').replaceChildren(make('p','Unable to load standings. Please reload.'));}));
 }
@@ -411,7 +459,7 @@ $('report').onsubmit=async e=>{
  if(!title||title.length>100)throw Error('Choose or enter a game or activity name of up to 100 characters.');
  if(!date||!time||date>displayDate()||new Date(date+'T'+time)>new Date())throw Error('Enter a completed event with a valid date and start time.');
  if(people.length>32||people.length<(activity?1:social?(familyCompanion?1:2):!outsiders||classification!=='pending'?2:1))throw Error(activity?'Choose at least one signed participant. Maximum 32.':social?'Choose at least two signed attendees, or one signed attendee plus an eligible family companion. Maximum 32 signed attendees.':'Select at least two signed participants, or one signed participant plus an unsigned guest with Pending classification. Maximum 32.');
- if(!owner&&!participantUids.includes(user.uid))throw Error('You must be a participant to submit this entry.');
+ const reporter=owner?user.uid:$('reporter').value;if(!owner&&(!reporter||!participantUids.includes(reporter)))throw Error('Choose your display name above and include yourself among the participants.');
  if(social&&!$('qualifies').checked)throw Error('Confirm that this is an eligible completed gathering.');
  if(game&&!outsiders&&!Object.values(places).includes(1))throw Error('Identify the winner or winning team.');
  if(game&&!outsiders&&new Set(Object.values(places)).size<2)throw Error('Choose distinct finishing places for opponents; teammates share a place.');
@@ -422,9 +470,9 @@ $('report').onsubmit=async e=>{
  if(existing)throw Error('This event is already in the ledger. Do not submit it again.');
  const related=(owner?all:my).filter(x=>x.type===type&&x.date===date&&norm(x.title)===norm(title)&&x.participantUids.some(uid=>participantUids.includes(uid))&&x.status!=='duplicate'&&x.status!=='declined');
  if(related.length&&!confirm('A similar entry already exists on this date. Submit only if this is a separate event or round. Continue?')){reportStatus('No entry recorded. Check the existing result before reporting again.');return;}
- await setDoc(ref('ledgerEntries',id),{type,title,variant,date,time,round,classification,score,outsiders,notes,participantUids,participantNames,places,organizers,hosts,...(activity?{minutes}:{}),...(familyCompanion?{familyCompanion:true}:{}),authorUid:user.uid,status:'submitted',createdAt:serverTimestamp()});
- reportStatus('Well done! '+title+' is recorded in the Ledger, once for everyone. The named members can see it in their private Ledger. It awaits the Duke’s review.');$('report').reset();$('date').value=displayDate();$('time').value=displayTime();$('people').replaceChildren();renderRoster();seamusSay('Another page in the Ledger! What else would you like to log?');
- }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, your membership may have changed, or the ledger is unavailable. Check your entries before trying again.':err.message||'Unable to report event.')}finally{if(version===sessionVersion){submitting=false;updateSubmitAvailability()}}
+ await setDoc(ref('ledgerEntries',id),{type,title,variant,date,time,round,classification,score,outsiders,notes,participantUids,participantNames,places,organizers,hosts,...(activity?{minutes}:{}),...(familyCompanion?{familyCompanion:true}:{}),authorUid:reporter,...(!owner?{unverifiedReport:true}:{}),status:'submitted',createdAt:serverTimestamp()});
+ reportStatus('Well done! '+title+' is recorded in the Ledger, once for everyone. It is private until the Duke reviews it. Approved results will appear in the standings.');$('report').reset();$('date').value=displayDate();$('time').value=displayTime();$('people').replaceChildren();renderRoster();seamusSay('Another page in the Ledger! What else would you like to log?');
+ }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, or the Ledger is unavailable. Ask the Duke before submitting a second report.':err.message||'Unable to report event.')}finally{if(version===sessionVersion){submitting=false;updateSubmitAvailability()}}
 };
 $('savePreference').onclick=async()=>{try{await setDoc(ref('ledgerPreferences',user.uid),{emailOptIn:$('emailOptIn').checked,updatedAt:serverTimestamp()});$('prefStatus').textContent=$('emailOptIn').checked?'Email opt-in saved. Delivery will begin only after a mail service is enabled. Private in-app notifications are active.':'Email opt-in disabled. Private in-app notifications remain active.'}catch{$('prefStatus').textContent='Could not save your preference.'}};
 $('signout').onclick=()=>logout();
@@ -434,10 +482,16 @@ observeAuth(async u=>{
  user=u;owner=!!u&&isOwner(u);my=[];all=[];$('report').reset();$('gameTitle').value='';$('title').value='';titleType='';$('reportDetails').hidden=true;seamusSay(seamusOpening);reportStatus('');refreshGameTitles();roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
  $('people').replaceChildren();$('myEntries').replaceChildren(make('p','Loading entries…'));$('myStats').replaceChildren();$('allEntries').replaceChildren(make('p','Loading review entries…'));$('allStats').replaceChildren();$('cupStandings').replaceChildren(make('p','Loading Cup standings…'));$('divisionTables').replaceChildren();$('standingTables').replaceChildren();$('standingSummary').replaceChildren();$('standingMode').textContent='';$('standingAccess').textContent='';$('emailOptIn').checked=false;$('savePreference').disabled=true;
  $('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';$('rosterStatus').textContent='';updateLoadStatus();status('Checking member access…');
- if(!u){$('signin').hidden=false;status('Sign in to access your ledger.');return}
+ $('reporterWrap').hidden=owner;$('reporter').required=!owner;$('privateEntries').hidden=!owner;$('privatePreferences').hidden=!owner;$('previewWrap').hidden=!owner;$('signout').hidden=!owner;
+ if(!owner){
+   $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('reviewNav').hidden=true;entriesReady=true;status('No login needed. Choose your display name to report an event.');updateLoadStatus();
+   publicRows=[];publicReady=false;
+   stops.push(onSnapshot(collection(db,'publicStandings'),snap=>{if(version!==sessionVersion)return;publicRows=snap.docs.map(x=>x.data());publicReady=true;drawPublicStandings()},()=>{if(version===sessionVersion){$('cupStandings').textContent='Public standings are temporarily unavailable.';}}));
+   refreshRoster(version,null).catch(()=>{if(version===sessionVersion){$('reportLoadStatus').textContent='Member directory unavailable. Try again shortly.';rosterReady=false;updateSubmitAvailability();}});
+   return;
+ }
  let memberName;
  try{
-  if(!owner){const membership=await getDoc(ref('members',u.uid)),d=membership.data();if(version!==sessionVersion)return;if(!u.emailVerified||d?.status!=='active'||d.email!==u.email){$('signin').hidden=false;status('This account could not be verified as an active member.');$('signinHelp').textContent='If you already signed the Book, use Returning member sign-in to switch to the same email or Google account you originally used. Do not sign again.';return}memberName=d.name}
   if(version!==sessionVersion)return;
   // Show the authorized shell immediately. Fetch independent data concurrently.
   $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;$('reviewNav').hidden=!owner;

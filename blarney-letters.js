@@ -5,7 +5,7 @@ const make=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undef
 const val=id=>$(id).value.trim();
 const col=name=>collection(db,name);
 const ref=(name,id)=>doc(db,name,id);
-let memberName='', currentUid='', stopMember=null, sessionGeneration=0;
+let memberName='', currentUid='', stopMember=null, sessionGeneration=0, guestRoster=new Map();
 function sorted(snap){return [...snap.docs].sort((a,b)=>(b.data().createdAt?.toMillis?.()??b.data().publishedAt?.toMillis?.()??0)-(a.data().createdAt?.toMillis?.()??a.data().publishedAt?.toMillis?.()??0))}
 function dateOf(ts){return ts?.toDate?.().toLocaleDateString()||''}
 function taleCard(d,ts){const entry=make('article',undefined,'letter');entry.append(make('h3',d.title),make('p',d.byline+' · '+d.category+' · '+dateOf(ts),'muted'),make('p',d.story,'story-copy'));return entry}
@@ -26,10 +26,10 @@ function clearPrivate(){memberName=currentUid='';$('memberForms').hidden=true;$(
 function enableMember(user,name){currentUid=user.uid;memberName=name;$('memberForms').hidden=false;$('signIn').hidden=true;$('authStatus').textContent='Signed in as '+name+'.';loadMine().catch(()=>{$('myLetters').textContent='Unable to load submissions.'})}
 observeAuth(async user=>{
  const g=++sessionGeneration;stopMember?.();stopMember=null;clearPrivate();$('signIn').hidden=true;
- if(!user){$('authStatus').textContent='Signed members can submit tales and petitions.';$('signIn').hidden=false;return}
- if(isOwner(user)){enableMember(user,'The Duke of Blarney');$('dukePanel').hidden=false;loadDesk();return}
- if(!user.emailVerified){$('authStatus').textContent='Verify your email to submit.';$('signIn').hidden=false;return}
- stopMember=onSnapshot(ref('members',user.uid),snap=>{if(g!==sessionGeneration)return;const d=snap.data();if(d?.status==='active'&&d.email===user.email){if(currentUid!==user.uid||memberName!==d.name)enableMember(user,d.name)}else{clearPrivate();$('authStatus').textContent='An active signed membership is required.';$('signIn').hidden=false}},()=>{if(g===sessionGeneration){clearPrivate();$('authStatus').textContent='Unable to verify membership.'}});
+ const owner=isOwner(user);$('letterReporterWrap').hidden=owner;$('privateLetters').hidden=!owner;
+ if(owner){enableMember(user,'The Duke of Blarney');$('dukePanel').hidden=false;loadDesk();return}
+ $('authStatus').textContent='Choose your display name. Tales and petitions are submitted privately for the Duke’s review.';
+ try{const snap=await getDocs(col('ledgerRoster'));if(g!==sessionGeneration)return;guestRoster=new Map(snap.docs.map(d=>[d.id,d.data().name]));const select=$('letterReporter');select.replaceChildren(new Option('Choose your name…',''));for(const [id,name] of [...guestRoster].sort((a,b)=>a[1].localeCompare(b[1])))select.add(new Option(name,id));$('memberForms').hidden=false;$('signIn').hidden=false;}catch{$('authStatus').textContent='Member directory is unavailable. Try again later.'}
 });
 async function loadMine(){
  const uid=currentUid;if(!uid)return;
@@ -39,9 +39,15 @@ async function loadMine(){
  for(const [snap,kind] of [[t,'Tale'],[p,'Petition']])for(const i of sorted(snap)){const d=i.data(),entry=make('div',undefined,'letter');entry.append(make('strong',kind+' · '+d.title),make('p',d.status+' · '+dateOf(d.createdAt),'letter-status'));if(d.response)entry.append(make('p','The Duke: '+d.response,'story-copy'));target.append(entry)}
  if(!t.size&&!p.size)target.append(make('p','None yet.','muted'));
 }
-function bind(formId,statusId,action){$(formId).onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button[type=submit]'),uid=currentUid,s=$(statusId);if(!uid||auth.currentUser?.uid!==uid)return;b.disabled=true;try{await action(uid);if(uid!==currentUid)return;$(formId).reset();s.textContent=formId==='taleForm'?'Tale received privately. It will not appear on the page unless approved.':'Petition received privately. The Duke may respond in My submissions.';try{await loadMine();if(isOwner(auth.currentUser))await loadDesk()}catch{/* submission already saved */}}catch{s.textContent='Could not submit. Please check your connection and membership, then try again.'}finally{b.disabled=false}}}
-bind('taleForm','tStatus',uid=>addDoc(col('taleSubmissions'),{authorUid:uid,byline:val('tByline')==='named'?memberName:'Anonymous member',title:val('tTitle'),story:val('tStory'),category:val('tCategory'),context:val('tContext'),consent:$('tConsent').checked,status:'pending',createdAt:serverTimestamp()}));
-bind('petitionForm','pStatus',uid=>addDoc(col('dukePetitions'),{authorUid:uid,authorName:memberName,type:val('pType'),title:val('pTitle'),details:val('pDetails'),reference:val('pReference'),proposed:val('pProposed'),status:'pending',createdAt:serverTimestamp()}));
+function bind(formId,statusId,action){
+ $(formId).onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button[type=submit]'),owner=isOwner(auth.currentUser),uid=owner?auth.currentUser.uid:$('letterReporter').value,s=$(statusId);
+ if(!uid||(!owner&&!guestRoster.has(uid))){s.textContent='Choose your display name first.';return}
+ memberName=owner?'The Duke of Blarney':guestRoster.get(uid);b.disabled=true;
+ try{await action(uid,!owner);$(formId).reset();s.textContent=formId==='taleForm'?'Tale received privately. It will not appear on the page unless approved.':'Petition received privately. The Duke can contact you if needed.';if(owner){await loadMine();await loadDesk();}}
+ catch{s.textContent='Could not submit. Check your connection and try again.'}finally{b.disabled=false}};
+}
+bind('taleForm','tStatus',(uid,unverified)=>addDoc(col('taleSubmissions'),{authorUid:uid,...(unverified?{unverifiedReport:true}:{}),byline:val('tByline')==='named'?memberName:'Anonymous member',title:val('tTitle'),story:val('tStory'),category:val('tCategory'),context:val('tContext'),consent:$('tConsent').checked,status:'pending',createdAt:serverTimestamp()}));
+bind('petitionForm','pStatus',(uid,unverified)=>addDoc(col('dukePetitions'),{authorUid:uid,...(unverified?{unverifiedReport:true}:{}),authorName:memberName,type:val('pType'),title:val('pTitle'),details:val('pDetails'),reference:val('pReference'),proposed:val('pProposed'),status:'pending',createdAt:serverTimestamp()}));
 async function changeTale(id,status,response){
  if(!isOwner(auth.currentUser))return;
  await runTransaction(db,async tx=>{const privateRef=ref('taleSubmissions',id),pub=ref('talesPublished',id),snap=await tx.get(privateRef),d=snap.data();if(!d)throw Error('Missing submission');
@@ -58,7 +64,7 @@ function reviewControls(entry,kind,id,d){
 async function loadDesk(){
  if(!isOwner(auth.currentUser))return;const uid=auth.currentUser.uid;
  try{const [t,p]=await Promise.all([getDocs(col('taleSubmissions')),getDocs(col('dukePetitions'))]);if(auth.currentUser?.uid!==uid||!isOwner(auth.currentUser))return;
- for(const [snap,target,kind] of [[t,$('taleQueue'),'tale'],[p,$('petitionQueue'),'petition']]){target.replaceChildren();if(!snap.size)target.append(make('p','No submissions yet.','muted'));const items=sorted(snap).sort((a,b)=>Number(b.data().status==='pending')-Number(a.data().status==='pending'));for(const i of items){const d=i.data(),entry=kind==='tale'?taleCard(d,d.createdAt):make('article',undefined,'letter');if(kind==='petition'){entry.append(make('h3',d.title),make('p',d.authorName+' · '+d.type+' · '+dateOf(d.createdAt),'muted'),make('p',d.details,'story-copy'));if(d.reference)entry.append(make('p','Reference: '+d.reference));if(d.proposed)entry.append(make('p','Suggested remedy: '+d.proposed,'story-copy'))}else{if(d.context)entry.append(make('p','Private context: '+d.context,'story-copy'));entry.append(make('p','Publication consent: '+(d.consent?'yes':'no')))}entry.append(make('p','Status: '+d.status,'letter-status'));if(d.response)entry.append(make('p','Private response: '+d.response,'story-copy'));if(kind==='petition'||['pending','approved'].includes(d.status))reviewControls(entry,kind,i.id,d);target.append(entry)}}
+ for(const [snap,target,kind] of [[t,$('taleQueue'),'tale'],[p,$('petitionQueue'),'petition']]){target.replaceChildren();if(!snap.size)target.append(make('p','No submissions yet.','muted'));const items=sorted(snap).sort((a,b)=>Number(b.data().status==='pending')-Number(a.data().status==='pending'));for(const i of items){const d=i.data(),entry=kind==='tale'?taleCard(d,d.createdAt):make('article',undefined,'letter');if(kind==='petition'){entry.append(make('h3',d.title),make('p',d.authorName+' · '+d.type+' · '+dateOf(d.createdAt),'muted'),make('p',d.details,'story-copy'));if(d.reference)entry.append(make('p','Reference: '+d.reference));if(d.proposed)entry.append(make('p','Suggested remedy: '+d.proposed,'story-copy'))}else{if(d.context)entry.append(make('p','Private context: '+d.context,'story-copy'));entry.append(make('p','Publication consent: '+(d.consent?'yes':'no')))}if(d.unverifiedReport)entry.append(make('p','No-login submission · identity not verified','muted'));entry.append(make('p','Status: '+d.status,'letter-status'));if(d.response)entry.append(make('p','Private response: '+d.response,'story-copy'));if(kind==='petition'||['pending','approved'].includes(d.status))reviewControls(entry,kind,i.id,d);target.append(entry)}}
  }catch{$('officeStatus').textContent='The review desk could not load. Check whether secure submission rules have been deployed.'}
 }
 $('refreshQueue').onclick=loadDesk;

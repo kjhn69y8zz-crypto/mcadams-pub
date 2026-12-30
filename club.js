@@ -1,5 +1,5 @@
 import { auth, isOwner, logout, observeAuth } from './firebase-menu.js?v=2';
-import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import { getFirestore, doc, getDoc, getDocs, collection, setDoc, updateDoc, serverTimestamp, runTransaction, Timestamp, onSnapshot, writeBatch, addDoc } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 import { sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, GoogleAuthProvider, signInWithPopup } from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 const db = getFirestore(auth.app);
 const $ = id => document.getElementById(id);
@@ -13,6 +13,7 @@ const returnToLedger = ['ledger','standings'].includes(returnTarget);
 const returnToBook = returnTarget==='book';
 const returning = returnToLedger||returnToBook;
 const joining = !returning&&(params.get('join')==='1'||!!code);
+const adminMode=params.get('admin')==='1';
 const memberOnly = !joining;
 
 if(returning||memberOnly){
@@ -24,7 +25,7 @@ if(returning||memberOnly){
 function goToDestination(){location.replace(returnToBook?'./?readBook=1#sign-book':'blarney-ledger.html'+(returnTarget==='standings'?'#standings':''));}
 const ref = (col,id) => doc(db,col,id);
 const settings = ref('club','settings');
-const panels = ['loginPanel','sentPanel','completePanel','completingPanel','joinPanel','memberPanel','ownerPanel'];
+const panels = ['publicJoin','loginPanel','sentPanel','completePanel','completingPanel','joinPanel','memberPanel','ownerPanel'];
 const launchDeadline=Date.parse('2027-01-01T05:00:00Z');
 const isLaunchOpen=s=>s?.bookOpen===true && (s.openSignupUntil?.toMillis()||0)>Date.now();
 let generation=0, stopMember, stopSession, bookOpen=false, launchOpen=false, officeRoster=[], latestInvitation=null, registrationAllowed=false, completingLink=false, justSigned=false, googleJoin=null, emailJoin=null;
@@ -71,7 +72,7 @@ function clearJoinIntent(){emailJoin=null;googleJoin=null;try{localStorage.remov
 function savedJoinIntent(){try{return emailJoin||JSON.parse(localStorage.getItem(intentKey)||'null')}catch{return emailJoin}}
 function intentName(user){const i=savedJoinIntent();if(joining&&i&&i.code===code&&cleanEmail(user.email||'')===i.email&&Date.now()-i.at<48*3600000&&validName(i.name))return i.name.trim();if(joining&&googleJoin){const name=googleJoin.name||user.displayName||'';if(validName(name))return name.trim()}return ''}
 $('registrationNotice').hidden=!joining;$('nameBeforeLink').hidden=!joining;$('joinName').required=joining;$('emailLinkButton').textContent=joining?'Email my registration link':'Send my private sign-in link';$('googleSignIn').textContent=joining?'Join with Google':'Continue with Google';if(joining)$('loginHelp').textContent='Already a member? Use your original account. Your signature will not be recorded twice.';
-const linkFor = (code,enroll=false) => {const url = new URL('club.html',location.href);if(code)url.searchParams.set('invite',code);if(returning)url.searchParams.set('return',returnTarget);if(joining&&!code)url.searchParams.set('join','1');if(enroll)url.searchParams.set('enroll','1');return url.toString()};
+const linkFor = (code,enroll=false) => {const url = new URL('club.html',location.href);if(adminMode&&!code)url.searchParams.set('admin','1');if(code)url.searchParams.set('invite',code);if(returning)url.searchParams.set('return',returnTarget);if(joining&&!code)url.searchParams.set('join','1');if(enroll)url.searchParams.set('enroll','1');return url.toString()};
 $('googleSignIn').onclick=async()=>{
   const button=$('googleSignIn');
   button.disabled=true;
@@ -150,6 +151,12 @@ async function session(user){
   const n=++generation;registrationAllowed=false;
   status('Checking your membership…');
   stopMember?.(); stopMember=null;show();$('privatePractice').hidden=true;$('privatePractice').replaceChildren();officeRoster=[];latestInvitation=null;$('newLink').hidden=true;$('signout').hidden=!user;if(returning||memberOnly)$('returnHelp').hidden=!!user;
+  if(!isOwner(user)&&!adminMode){
+    $('returnHelp').hidden=true;$('signout').hidden=true;
+    if(returning){goToDestination();return}
+    showPage('publicJoin','Join the Book of Blarney','Choose a display name and provide a private contact email. No login is needed.');
+    return;
+  }
   if(!user){justSigned=false;showPage('loginPanel',joining?'Join the Book of Blarney':'Member sign-in',joining?'Enter your name and verify your email. Registration automatically signs the Book.':'Sign in with your email. If you have not joined yet, you can finish registration during the open period.');return}
   if(isOwner(user)){if(returning){goToDestination();return}show('ownerPanel');status('Welcome, Your Grace.');try{await drawOffice()}catch{status('Membership security rules have not been enabled or could not be reached.')}return}
   if(!user.emailVerified){status('Your email must be verified to enter.');return}
@@ -199,19 +206,49 @@ async function drawOffice(){
   // Maintain a names-only projection for active signed members, without exposing membership emails.
   try{const active=new Map(members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>[m.id,m.data().name]));active.set(auth.currentUser.uid,'Ignatius McAdams IV');const directory=await getDocs(collection(db,'ledgerRoster'));let batch=writeBatch(db),n=0;async function flush(){if(n){await batch.commit();batch=writeBatch(db);n=0}}for(const [uid,name] of active){if(directory.docs.find(x=>x.id===uid)?.data().name===name)continue;batch.set(ref('ledgerRoster',uid),{name});if(++n>=400)await flush()}for(const snap of directory.docs)if(!active.has(snap.id)){batch.delete(snap.ref);if(++n>=400)await flush()}await flush()}catch{}
   officeRoster=members.docs.filter(m=>m.data().status==='active'&&m.data().accepted===true).map(m=>m.data().name).sort((a,b)=>a.localeCompare(b));
-  $('bookStatus').textContent=launchOpen?'Christmas registration is open to all verified guests until New Year’s Day (Eastern time).':bookOpen?'The Book is open to personally invited guests.':'The Book is closed to new members.';
+  $('bookStatus').textContent=launchOpen?'The Book is open for applications; every request requires your approval.':bookOpen?'The Book is open for applications; every request requires your approval.':'The Book is closed to new members.';
   $('launchToggle').textContent=launchOpen?'End open registration (keep personal invitations)':'Enable Christmas open registration';
   $('launchToggle').disabled=!launchOpen&&Date.now()>=launchDeadline;
   $('launchLink').hidden=!launchOpen;
   $('bookToggle').textContent=bookOpen?'Close the Book':'Open the Book';
   $('invites').replaceChildren();$('members').replaceChildren();
+  await drawMembershipQueue(members);
   for(const i of invitations.docs){const d=i.data(),expired=d.expiresAt.toMillis()<=Date.now();row($('invites'),d.email+' · '+(expired&&d.state==='open'?'expired':d.state),d.state==='open'?[['Revoke invitation',()=>updateDoc(i.ref,{state:'revoked'})]]:[])}
   for(const m of members.docs){const d=m.data();let actions=[];
     if(!d.physicalSigned)actions.push(['Record physical signing',async()=>{if(confirm('Record that the physical Book has been signed?'))await updateDoc(m.ref,{physicalSigned:true,physicalSignedAt:serverTimestamp()})}]);
     actions.push([d.status==='active'?'Suspend access':'Restore access',async()=>{if(confirm('Change this member’s access?'))await updateDoc(m.ref,{status:d.status==='active'?'suspended':'active',statusChangedAt:serverTimestamp()})}]);
-    row($('members'),d.name+' · '+d.status+' · '+(d.physicalSigned?'physical signature recorded':'digital signature'),actions);
+    actions.push(['Set display name',async()=>{const name=prompt('Choose the member’s approved public display name:',d.name);if(!validName(name)||name.trim()===d.name)return;if(members.docs.some(x=>x.id!==m.id&&x.data().name?.toLowerCase()===name.trim().toLowerCase()))throw Error('Duplicate display name');const batch=writeBatch(db);batch.update(m.ref,{name:name.trim()});if(d.status==='active')batch.set(ref('ledgerRoster',m.id),{name:name.trim()});if(d.joinedAt)batch.set(ref('bookRegister',m.id),{name:name.trim(),joinedAt:d.joinedAt});await batch.commit();}]);
+    row($('members'),d.name+' · '+d.status+' · '+(d.physicalSigned?'physical signature recorded':'digital signature')+' · '+(d.email||'No contact email')+(d.emailOptIn===true?' · opted in to email':''),actions);
   }
 }
+async function drawMembershipQueue(members){
+ const target=$('membershipQueue');target.replaceChildren();
+ const pending=await getDocs(collection(db,'membershipRequests'));
+ const existing=members.docs.map(m=>m.data());
+ for(const item of pending.docs){const d=item.data();if(d.status!=='pending')continue;
+   const duplicate=existing.some(m=>m.name?.trim().toLowerCase()===d.name.trim().toLowerCase());const sameEmail=existing.some(m=>cleanEmail(m.email||'')===cleanEmail(d.email));
+   const actions=[['Decline',async()=>{if(confirm('Decline this membership request?'))await updateDoc(item.ref,{status:'declined',reviewedAt:serverTimestamp()})}]];
+   if(!duplicate)actions.unshift(['Approve membership',async()=>{
+     if(!confirm('Approve '+d.name+' as a member? Their chosen display name will appear in the Book and standings.'))return;
+     const fresh=await getDocs(collection(db,'members'));if(fresh.docs.some(x=>x.data().name?.trim().toLowerCase()===d.name.trim().toLowerCase()))throw Error('Possible duplicate');
+     await runTransaction(db,async tx=>{const req=await tx.get(item.ref),existingMember=await tx.get(ref('members',item.id));const data=req.data();if(data?.status!=='pending'||existingMember.exists())throw Error('Already reviewed');
+       tx.update(item.ref,{status:'approved',reviewedAt:serverTimestamp()});
+       tx.set(ref('members',item.id),{name:data.name,email:data.email,emailOptIn:data.emailOptIn,status:'active',accepted:true,joinedAt:serverTimestamp(),inviteCode:'duke-approved',physicalSigned:false});
+       tx.set(ref('ledgerRoster',item.id),{name:data.name});
+       tx.set(ref('bookRegister',item.id),{name:data.name,joinedAt:serverTimestamp()});
+     });
+   }]);
+   row(target,d.name+' · '+d.email+' · '+(d.emailOptIn?'email opt-in':'no email opt-in')+(duplicate?' · DUPLICATE DISPLAY NAME — verify before approval':sameEmail?' · email shared with an existing member; verify identity':''),actions)
+ }
+ if(!target.childElementCount)target.append(document.createTextNode('No pending requests.'));
+}
+setBusy($('publicJoinForm'),async()=>{
+ const name=$('publicName').value.trim(),email=cleanEmail($('publicEmail').value);
+ if(!validName(name)||!email||!$('publicConsent').checked)return;
+ if(/[^\s@]+@[^\s@]+[.][^\s@]+/.test(name)){status('Choose a display name that is not an email address.');return}
+ await addDoc(collection(db,'membershipRequests'),{name,email,emailOptIn:$('publicOptIn').checked,accepted:true,status:'pending',createdAt:serverTimestamp()});
+ $('publicJoinForm').reset();$('publicJoinStatus').textContent='Your signature request has been received. It will appear in the Book after the Duke approves it. There is no confirmation email.';
+});
 $('launchToggle').onclick=async()=>{
   if(!isOwner(auth.currentUser))return;
   try{
@@ -234,7 +271,7 @@ setBusy($('inviteForm'),async()=>{
 $('ownerPractice').onclick=()=>{if(!isOwner(auth.currentUser))return;const target=$('privatePractice');target.hidden=false;window.seamusDemoPage({container:target,roster:officeRoster});};
 $('emailInvite').onclick=async()=>{if(!isOwner(auth.currentUser)||!latestInvitation||!bookOpen)return;const {id,email}=latestInvitation;const b=$('emailInvite');if(!confirm('Send the personal Book signing link to '+email+'? Confirm the recipient has agreed to receive it.'))return;b.disabled=true;try{const snap=await getDoc(ref('invitations',id));const d=snap.data();if(d?.state!=='open'||d.email!==email||d.expiresAt.toMillis()<=Date.now())throw Error('Invitation unavailable');await sendSignInLinkToEmail(auth,email,{url:linkFor(id),handleCodeInApp:true});status('Personal signing link sent.');}catch{status('The link could not be sent. Copy the invitation link and send it personally instead.');}finally{b.disabled=false}};
 $('copyInvite').onclick=async()=>{try{await navigator.clipboard.writeText($('inviteLink').value);status('Invitation copied.')}catch{$('inviteLink').select();status('Select and copy the invitation link.')}};
-if(isSignInWithEmailLink(auth,location.href)){
+if(adminMode&&isSignInWithEmailLink(auth,location.href)){
   let email='';try{email=localStorage.getItem('mcadamsSignInEmail')||''}catch{}
   const prior=savedJoinIntent();const hasName=joining&&prior&&prior.code===code&&prior.email===cleanEmail(email)&&validName(prior.name)&&Date.now()-prior.at<48*3600000;
   const collectName=joining&&!hasName;
