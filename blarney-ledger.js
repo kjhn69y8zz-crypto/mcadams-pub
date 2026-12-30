@@ -8,7 +8,8 @@ const status=m=>$('status').textContent=m,reportStatus=m=>$('reportStatus').text
 const make=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const displayDate=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const displayTime=()=>new Date().toTimeString().slice(0,5);
-let publicRows=[],publicReady=false,publishTimer=null;let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
+let publicRows=[],publicReady=false,publishTimer=null;
+let houses=new Map(),housesReady=false,houseRows=[],houseRowsReady=false,houseRequests=[],houseBusy=false;let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
 const pageSize=20,entryLimits=new Map();
 function updateSubmitAvailability(){$('submit').disabled=!$('type').value||!rosterReady||!entriesReady||submitting;}
 function updateLoadStatus(){const m=$('reportLoadStatus');m.textContent=!rosterReady?'Loading the signed member directory…':!entriesReady?'Checking for previously recorded results…':'';updateSubmitAvailability();}
@@ -266,6 +267,7 @@ function installRoster(next,version){
  const changed=next.size!==roster.size||[...next].some(([id,name])=>roster.get(id)!==name);
  roster=next;rosterReady=true;updateLoadStatus();
  const reporter=$('reporter'),old=reporter.value;reporter.replaceChildren(new Option('Choose your name…',''));for(const [uid,name] of [...next].sort((a,b)=>a[1].localeCompare(b[1])))reporter.add(new Option(name,uid));if(next.has(old))reporter.value=old;
+ renderHouses();
  if(owner)schedulePublish();
  if(changed||!$('people').children.length){renderRoster();const first=$('people').querySelector('.member');if(first&&!selectedPeople().length&&roster.has(user?.uid)){first.value=user.uid;updateOptions()}if(entriesReady&&!embeddedReport){drawStandings();if(owner)scheduleHistory(version)}}
 }
@@ -363,15 +365,16 @@ function drawDivisions(results){
 // Aggregate only approved scoring data. Never publish contact details, entry IDs, dates,
 // notes, participants' raw records, rulings, or pending submissions.
 const safePublicLabel=s=>String(s||'').replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g,'[private]').slice(0,180);
-function publicSeason(season,entries){
- const approved=entries.filter(d=>d.status==='approved'&&!(d.type==='game'&&d.classification==='friendly')&&seasonYear(d.date)===season);
+function publicSeason(season,entries,houseMembers=null){
+ const inHouse=uid=>roster.has(uid)&&(!houseMembers||houseMembers.has(uid));
+ const approved=entries.filter(d=>(!houseMembers||d.participantUids.some(inHouse))&&d.status==='approved'&&!(d.type==='game'&&d.classification==='friendly')&&seasonYear(d.date)===season);
  const cup=new Map(),groups=new Map(),divisions=new Map();
  function getRow(map,uid){if(!map.has(uid))map.set(uid,{name:safePublicLabel(roster.get(uid)||'Former member'),played:0,wins:0,points:0});return map.get(uid)}
  function group(map,title,kind){if(!map.has(title))map.set(title,{title:safePublicLabel(title),kind,rows:new Map()});return map.get(title).rows}
  for(const d of approved){
    const title=d.type==='social'?'The Good Craic · fellowship':timed(d)?kindLabel(d.type)+(d.type==='fitness'?' · fitness':' · outdoors'):d.title+(gameVariant(d)?' · '+gameVariant(d):' · Singles / individual');
    for(const uid of d.participantUids){
-     if(!roster.has(uid))continue;
+     if(!inHouse(uid))continue;
      if(!cup.has(uid))cup.set(uid,{name:safePublicLabel(roster.get(uid)),played:0,wins:0,fitness:0,social:0,adventure:0});
      const p=cup.get(uid),g=getRow(group(groups,title,d.type),uid);g.played++;
      if(d.type==='game'){const win=Number(d.places[uid]===1);p.played++;p.wins+=win;g.wins+=win;const v=getRow(group(divisions,gameDivision(d.title),'game'),uid);v.played++;v.wins+=win}
@@ -385,16 +388,136 @@ function publicSeason(season,entries){
  return {season,summary:{games:approved.filter(x=>x.type==='game').length,gatherings:approved.filter(x=>x.type==='social').length,activities:approved.filter(timed).length},cup:rows,divisions:pack(divisions),groups:pack(groups),publishedAt:serverTimestamp()};
 }
 let publishing=false;
-async function publishPublicStandings(){
- if(!owner||!entriesReady||!rosterReady)return;if(publishing){schedulePublish();return}publishing=true;
- try{const years=[...new Set([currentSeason(),...all.map(x=>seasonYear(x.date)).filter(y=>y>=2027&&y<=2200)])];const batch=writeBatch(db);for(const year of years)batch.set(ref('publicStandings',String(year)),publicSeason(year,all));await batch.commit();$('rosterStatus').textContent='Public standings refreshed from approved results.'}catch(e){$('rosterStatus').textContent='Unable to publish public standings. Check the deployed rules and try again.'}finally{publishing=false}
+async function publishPublicStandings(manual=false){
+ const message=t=>$('publishStatus').textContent=t;
+ if(!owner)return;
+ if(!entriesReady||!rosterReady){if(manual)message('Still loading the secure Ledger and member directory. Please try again when they are ready.');return}
+ if(publishing){if(manual)message('Publishing is already in progress…');schedulePublish();return}
+ publishing=true;$('publishStandings').disabled=true;message('Publishing approved standings…');
+ const version=sessionVersion;
+ try{
+   const years=[...new Set([currentSeason(),...all.filter(x=>typeof x.date==='string').map(x=>seasonYear(x.date)).filter(y=>y>=2027&&y<=2200)])];
+   const entries=all.slice(),houseSnapshot=[...houses];let batch=writeBatch(db),count=0;
+   for(const year of years)batch.set(ref('publicStandings',String(year)),publicSeason(year,entries));
+   await batch.commit();
+   if(version!==sessionVersion)return;
+   if(housesReady){
+     batch=writeBatch(db);
+     for(const [id,h] of houseSnapshot)for(const year of years){
+       batch.set(ref('houseStandings',id+'_'+year),{...publicSeason(year,entries,new Set(h.memberUids)),houseId:id});
+       if(++count>=15){await batch.commit();if(version!==sessionVersion)return;batch=writeBatch(db);count=0}
+     }
+     if(count)await batch.commit();
+   }
+   if(version===sessionVersion)message('Public standings refreshed'+(housesReady?' for all members and their houses':' for all members; house directory is still loading')+'. '+new Date().toLocaleTimeString());
+ }catch(e){if(version===sessionVersion)message('Unable to finish publishing standings. '+(e.code==='permission-denied'?'Check the deployed Firebase rules.':'Try again after reloading the Ledger.'))}
+ finally{publishing=false;$('publishStandings').disabled=false}
 }
-function schedulePublish(){if(!owner||!entriesReady||!rosterReady)return;clearTimeout(publishTimer);publishTimer=setTimeout(publishPublicStandings,300)}
-$('publishStandings').onclick=publishPublicStandings;
+function schedulePublish(){if(!owner||!entriesReady||!rosterReady)return;clearTimeout(publishTimer);publishTimer=setTimeout(()=>publishPublicStandings(),350)}
+$('publishStandings').onclick=()=>publishPublicStandings(true);
+
+function replaceOptions(select,placeholder,values){
+ const old=select.value;select.replaceChildren(new Option(placeholder,''),...values.map(([id,name])=>new Option(name,id)));if(values.some(([id])=>id===old))select.value=old;
+}
+function visibleHouses(){return [...houses].sort((a,b)=>a[1].name.localeCompare(b[1].name))}
+function syncHouseForm(){
+ const action=$('houseAction').value,creating=action==='create',uid=$('houseMember').value;
+ $('houseNameWrap').hidden=!creating;$('houseName').disabled=!creating;$('houseName').required=creating;
+ $('houseChoiceWrap').hidden=creating;$('houseChoice').disabled=creating;$('houseChoice').required=!creating;
+ const eligible=visibleHouses().filter(([,h])=>uid&&(action==='leave'?h.memberUids.includes(uid):!h.memberUids.includes(uid)));
+ replaceOptions($('houseChoice'),'Choose a house…',eligible.map(([id,h])=>[id,h.name]));
+ $('houseSubmit').disabled=!housesReady||!rosterReady||houseBusy||!uid||(!creating&&!eligible.length);
+}
+function renderHouses(){
+ if(embeddedReport)return;
+ const sorted=visibleHouses();
+ replaceOptions($('houseScope'),'All Blarney Games members',sorted.map(([id,h])=>[id,h.name]));
+ replaceOptions($('houseMember'),'Choose your name…',[...roster].sort((a,b)=>a[1].localeCompare(b[1])));
+ const directory=$('houseDirectory');directory.replaceChildren();
+ if(!housesReady)directory.append(make('p','Loading houses…'));
+ else if(!sorted.length)directory.append(make('p','No houses yet. Establish the first House of Blarney below.'));
+ for(const [id,h] of sorted){
+   const article=make('article'),names=h.memberUids.filter(uid=>roster.has(uid)).map(uid=>roster.get(uid)).sort((a,b)=>a.localeCompare(b));
+   const button=make('button','View house standings');button.type='button';button.onclick=()=>{$('houseScope').value=id;drawStandings();location.hash='standings';$('standings').scrollIntoView({block:'start'})};
+   article.append(make('h3',h.name),make('p',names.length?names.join(' · '):'No active members yet.'),button);directory.append(article);
+ }
+ syncHouseForm();if(owner)renderHouseReview();
+}
+$('houseAction').onchange=syncHouseForm;$('houseMember').onchange=syncHouseForm;
+$('houseRequest').onsubmit=async e=>{
+ e.preventDefault();if(houseBusy||!housesReady||!rosterReady)return;
+ const authorUid=$('houseMember').value,action=$('houseAction').value,name=action==='create'?$('houseName').value.trim():'',houseId=action==='create'?'':$('houseChoice').value;
+ const msg=t=>$('houseRequestStatus').textContent=t;
+ if(!roster.has(authorUid)||!$('houseConsent').checked)return;
+ if(action==='create'&&(name.length<3||name.length>80||name.includes('@'))){msg('Choose a public house name of 3–80 characters, without email addresses.');return}
+ if(action==='create'&&visibleHouses().some(([,h])=>norm(h.name)===norm(name))){msg('A house with that name already exists. Request to join it instead.');return}
+ if(action!=='create'&&(!houses.has(houseId)||(action==='leave')!==houses.get(houseId).memberUids.includes(authorUid))){msg('Choose an eligible house.');return}
+ houseBusy=true;syncHouseForm();msg('Sending your request…');
+ try{await setDoc(doc(collection(db,'houseRequests')),{authorUid,action,name,houseId,consent:true,status:'pending',createdAt:serverTimestamp()});$('houseRequest').reset();msg('Request received. The Duke will review it. No confirmation email is required.')}
+ catch(e){msg('Unable to send your house request. Please try again or contact the Duke.')}
+ finally{houseBusy=false;syncHouseForm()}
+};
+function renderHouseReview(){
+ const target=$('houseReviewList');target.replaceChildren();
+ if(!houseRequests.length){target.append(make('p','No pending house requests.'));return}
+ for(const item of houseRequests){
+   const d=item.data(),person=roster.get(d.authorUid)||'Inactive or unknown member',house=d.action==='create'?d.name:houses.get(d.houseId)?.name||'Unknown house';
+   const row=make('article');row.append(make('h3',person),make('p',({create:'Establish ',join:'Join ',leave:'Leave '})[d.action]+house));
+   for(const [label,approve] of [['Approve',true],['Decline',false]]){
+     const btn=make('button',label);btn.type='button';btn.onclick=async()=>{
+       if(!owner)return;if(approve&&!confirm('Confirm you have verified this request with the member. Approve '+person+'’s request to '+d.action+' '+house+'?'))return;
+       for(const b of row.querySelectorAll('button'))b.disabled=true;
+       const status=t=>$('houseReviewStatus').textContent=t;status('Reviewing request…');
+       try{
+         await reviewHouseRequest(item,approve);status(approve?'House request approved. Public standings will refresh automatically.':'House request declined.');
+       }catch(err){status(err.code==='permission-denied'?'Unable to review. Check the deployed rules.':err.message||'Unable to review.');for(const b of row.querySelectorAll('button'))b.disabled=false}
+     };row.append(btn);
+   }
+   target.append(row);
+ }
+}
+async function reviewHouseRequest(item,approve){
+ const d=item.data();
+ const houseId=d.action==='create'?await fingerprint(['house',norm(d.name)]):d.houseId;
+ await runTransaction(db,async tx=>{
+   const current=await tx.get(item.ref);if(!current.exists()||current.data().status!=='pending')throw Error('This request has already been reviewed.');
+   if(approve){
+     const member=await tx.get(ref('ledgerRoster',d.authorUid));if(!member.exists())throw Error('This member is not on the active directory.');
+     const href=ref('houses',houseId),h=await tx.get(href);
+     if(d.action==='create'){
+       if(h.exists())throw Error('A house with that name already exists. Decline this request and ask the member to join it.');
+       tx.set(href,{name:d.name,memberUids:[d.authorUid]});
+     }else{
+       if(!h.exists())throw Error('The house is no longer available.');
+       const members=new Set(h.data().memberUids);if(d.action==='join')members.add(d.authorUid);else members.delete(d.authorUid);
+       if(members.size>100)throw Error('This house has reached its 100-member limit.');
+       tx.update(href,{memberUids:[...members]});
+     }
+   }
+   tx.update(item.ref,{status:approve?'approved':'declined',reviewedAt:serverTimestamp()});
+ });
+}
+function listenHouses(version){
+ if(embeddedReport)return;
+ stops.push(onSnapshot(collection(db,'houses'),snap=>{
+   if(version!==sessionVersion)return;houses=new Map(snap.docs.map(x=>[x.id,x.data()]));housesReady=true;renderHouses();drawStandings();if(owner)schedulePublish();
+ },()=>{if(version!==sessionVersion)return;housesReady=false;$('houseDirectory').textContent='House directory is temporarily unavailable.';syncHouseForm()}));
+ stops.push(onSnapshot(collection(db,'houseStandings'),snap=>{
+   if(version!==sessionVersion)return;houseRows=snap.docs.map(x=>x.data());houseRowsReady=true;if($('houseScope').value)drawStandings();
+ },()=>{if(version!==sessionVersion)return;houseRowsReady=false;if($('houseScope').value&&!owner)$('cupStandings').textContent='House standings are temporarily unavailable.'}));
+ if(owner)stops.push(onSnapshot(query(collection(db,'houseRequests'),where('status','==','pending')),snap=>{
+   if(version!==sessionVersion)return;houseRequests=snap.docs;renderHouseReview();
+ },()=>{if(version===sessionVersion)$('houseReviewStatus').textContent='Unable to load house requests.'}));
+}
 function drawPublicStandings(){
- if(!publicReady||embeddedReport)return;
- const select=$('standingSeason'),now=currentSeason(),previous=Number(select.value)||now,years=[...new Set([now,...publicRows.map(x=>x.season)])].sort((a,b)=>b-a);select.replaceChildren(...years.map(y=>new Option(y+' season',String(y))));select.value=String(years.includes(previous)?previous:now);
- const data=publicRows.find(x=>x.season===Number(select.value));$('standingAccess').textContent='Club-wide standings · approved results only · no login required.';$('standingMode').textContent='The Duke approves results before they count.';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();const parent=$('cupStandings');parent.replaceChildren(make('h3','Provisional Blarney Cup standings'));
+ const houseId=$('houseScope').value,h=houses.get(houseId);
+ if(embeddedReport)return;
+ if((!houseId&&!publicReady)||(houseId&&!owner&&!houseRowsReady)||(houseId&&owner&&(!entriesReady||!rosterReady))){
+   $('standingAccess').textContent=h?h.name:'Club-wide standings';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();$('cupStandings').replaceChildren(make('p','Loading standings…'));return;
+ }
+ const rowsForScope=houseId?(owner?[...new Set([currentSeason(),...all.filter(x=>typeof x.date==='string').map(x=>seasonYear(x.date)).filter(y=>y>=2027&&y<=2200)])].map(year=>publicSeason(year,all,new Set(h?.memberUids||[]))):houseRows.filter(x=>x.houseId===houseId)):publicRows;
+ const select=$('standingSeason'),now=currentSeason(),previous=Number(select.value)||now,years=[...new Set([now,...rowsForScope.map(x=>x.season)])].sort((a,b)=>b-a);select.replaceChildren(...years.map(y=>new Option(y+' season',String(y))));select.value=String(years.includes(previous)?previous:now);
+ const data=rowsForScope.find(x=>x.season===Number(select.value));$('standingAccess').textContent=h?h.name+' · approved results only · category leaders calculated within the house.':'Club-wide standings · approved results only · no login required.';$('standingMode').textContent='The Duke approves results before they count.';$('standingSummary').replaceChildren();$('divisionTables').replaceChildren();$('standingTables').replaceChildren();const parent=$('cupStandings');parent.replaceChildren(make('h3','Provisional Blarney Cup standings'));
  if(!data){parent.append(make('p','Standings have not yet been published for this season.'));return}
  const summary=$('standingSummary');for(const [n,label] of [[data.summary.games,'Approved games'],[data.summary.gatherings,'Approved gatherings'],[data.summary.activities,'Approved activities']]){const cell=make('div');cell.append(make('strong',String(n)),make('span',label));summary.append(cell)}
  const rows=data.cup.slice().sort((a,b)=>Number(b.qualified)-Number(a.qualified)||b.total-a.total||b.played-a.played||a.name.localeCompare(b.name));
@@ -406,7 +529,8 @@ function drawPublicStandings(){
  if(!standingJumped&&location.hash==='#standings'){standingJumped=true;requestAnimationFrame(()=>$('standings').scrollIntoView({block:'start'}))}
 }
 function drawStandings(){
- if(!owner){drawPublicStandings();return}
+ const houseSelected=!!$('houseScope').value;$('previewWrap').hidden=!owner||houseSelected;
+ if(!owner||houseSelected){drawPublicStandings();return}
  if(!entriesReady)return;
  const list=owner?all:my,seasonSelect=$('standingSeason'),now=currentSeason(),previous=Number(seasonSelect.value)||now,years=[...new Set([now,...list.filter(x=>x.date).map(x=>seasonYear(x.date)).filter(y=>y>=2027)])].sort((a,b)=>b-a);
  seasonSelect.replaceChildren();for(const y of years){const opt=make('option',`${y} season`);opt.value=String(y);seasonSelect.append(opt)}seasonSelect.value=String(years.includes(previous)?previous:now);
@@ -419,7 +543,7 @@ function drawStandings(){
  const tables=$('standingTables');tables.replaceChildren();if(!groups.size)tables.append(make('p',pending.length&&!preview?'No approved results yet. Enable the preview to see results awaiting review.':'No eligible results have been recorded for this season.'));else for(const g of [...groups.values()].sort((a,b)=>a.title.localeCompare(b.title))){if(g.players.size)drawStandingTable(tables,g.title,[...g.players.values()],g.kind)}
  if(!embeddedReport&&!standingJumped&&location.hash==='#standings'){standingJumped=true;requestAnimationFrame(()=>$('standings').scrollIntoView({block:'start'}));}
 }
-$('standingSeason').onchange=drawStandings;$('standingPreview').onchange=drawStandings;
+$('standingSeason').onchange=drawStandings;$('standingPreview').onchange=drawStandings;$('houseScope').onchange=drawStandings;
 function syncStandingSignIn(){$('memberSigninLink').href='club.html?admin=1';}
 syncStandingSignIn();window.addEventListener('hashchange',syncStandingSignIn);
 function scheduleHistory(version=sessionVersion){
@@ -479,13 +603,13 @@ $('signout').onclick=()=>logout();
 $('retryLedger').onclick=()=>location.reload();
 observeAuth(async u=>{
  const version=++sessionVersion;for(const stop of stops)stop();stops=[];if(historyTimer!==null){clearTimeout(historyTimer);historyTimer=null}entryLimits.clear();
- user=u;owner=!!u&&isOwner(u);my=[];all=[];$('report').reset();$('gameTitle').value='';$('title').value='';titleType='';$('reportDetails').hidden=true;seamusSay(seamusOpening);reportStatus('');refreshGameTitles();roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
+ user=u;owner=!!u&&isOwner(u);clearTimeout(publishTimer);houses=new Map();housesReady=false;houseRows=[];houseRowsReady=false;houseRequests=[];publicReady=false;$('houseScope').value='';$('publishStatus').textContent='';my=[];all=[];$('report').reset();$('gameTitle').value='';$('title').value='';titleType='';$('reportDetails').hidden=true;seamusSay(seamusOpening);reportStatus('');refreshGameTitles();roster=new Map();rosterReady=false;entriesReady=false;submitting=false;standingJumped=false;
  $('people').replaceChildren();$('myEntries').replaceChildren(make('p','Loading entries…'));$('myStats').replaceChildren();$('allEntries').replaceChildren(make('p','Loading review entries…'));$('allStats').replaceChildren();$('cupStandings').replaceChildren(make('p','Loading Cup standings…'));$('divisionTables').replaceChildren();$('standingTables').replaceChildren();$('standingSummary').replaceChildren();$('standingMode').textContent='';$('standingAccess').textContent='';$('emailOptIn').checked=false;$('savePreference').disabled=true;
  $('content').hidden=true;$('duke').hidden=true;$('signin').hidden=true;$('retryLedger').hidden=true;$('signinHelp').textContent='Already signed the Book? Sign in with your original membership account. You do not need to sign again.';$('rosterStatus').textContent='';updateLoadStatus();status('Checking member access…');
  $('reporterWrap').hidden=owner;$('reporter').required=!owner;$('privateEntries').hidden=!owner;$('privatePreferences').hidden=!owner;$('previewWrap').hidden=!owner;$('signout').hidden=!owner;
  if(!owner){
    $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('reviewNav').hidden=true;entriesReady=true;status('No login needed. Choose your display name to report an event.');updateLoadStatus();
-   publicRows=[];publicReady=false;
+   publicRows=[];publicReady=false;listenHouses(version);
    stops.push(onSnapshot(collection(db,'publicStandings'),snap=>{if(version!==sessionVersion)return;publicRows=snap.docs.map(x=>x.data());publicReady=true;drawPublicStandings()},()=>{if(version===sessionVersion){$('cupStandings').textContent='Public standings are temporarily unavailable.';}}));
    refreshRoster(version,null).catch(()=>{if(version===sessionVersion){$('reportLoadStatus').textContent='Member directory unavailable. Try again shortly.';rosterReady=false;updateSubmitAvailability();}});
    return;
@@ -496,10 +620,10 @@ observeAuth(async u=>{
   // Show the authorized shell immediately. Fetch independent data concurrently.
   $('date').max=displayDate();$('date').value=displayDate();$('time').value=displayTime();$('content').hidden=false;$('duke').hidden=!owner;$('reviewNav').hidden=!owner;
   status(owner?'Welcome, Your Grace.':'Welcome to your private Blarney Ledger.');updateLoadStatus();
-  if(!embeddedReport&&['#reportPanel','#standings','#duke'].includes(location.hash)){
+  if(!embeddedReport&&['#reportPanel','#standings','#houses','#duke'].includes(location.hash)){
    const target=$(location.hash.slice(1));if(target&&!target.hidden)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
   }
-  listen(version);
+  listen(version);listenHouses(version);
   refreshRoster(version,memberName,true).catch(()=>{if(version!==sessionVersion)return;rosterReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to load the signed member directory. Reload the Ledger before submitting.';});
   if(!embeddedReport)getDoc(ref('ledgerPreferences',u.uid)).then(pref=>{if(version!==sessionVersion)return;$('emailOptIn').checked=pref.data()?.emailOptIn===true;$('savePreference').disabled=false}).catch(()=>{if(version===sessionVersion)$('prefStatus').textContent='Could not load notification preferences. Reload to try again.'});
  }catch(err){if(version!==sessionVersion)return;status('The secure shared ledger could not be reached. Your membership has not been changed.');$('signin').hidden=false;$('retryLedger').hidden=false;$('signinHelp').textContent='Try opening the Ledger again before switching accounts. If the problem continues, contact the Duke.'}
