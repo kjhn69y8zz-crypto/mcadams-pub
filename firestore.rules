@@ -146,6 +146,57 @@ service cloud.firestore {
         && request.resource.data.groups is list && request.resource.data.groups.size() <= 500
         && request.resource.data.publishedAt == request.time;
     }
+    // Family participant profiles are separate from the Book. Only an alias is public.
+    function participantPath(id) { return /databases/$(database)/documents/participantRoster/$(id); }
+    function familyPath(id) { return /databases/$(database)/documents/familyParticipants/$(id); }
+    function housePath(id) { return /databases/$(database)/documents/houses/$(id); }
+    function familyRequestPath(id) { return /databases/$(database)/documents/familyParticipantRequests/$(id); }
+    match /familyParticipantRequests/{id} {
+      allow read: if owner();
+      allow create: if id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['authorUid','houseId','action','name','participantUid','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','houseId','action','name','participantUid','consent','status','createdAt'])
+        && bounded(request.resource.data.authorUid,1,128) && exists(rosterPath(request.resource.data.authorUid))
+        && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.authorUid in get(housePath(request.resource.data.houseId)).data.memberUids
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
+        && ((request.resource.data.action == 'add'
+              && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+              && request.resource.data.participantUid == '')
+            || (request.resource.data.action == 'withdraw' && request.resource.data.name == ''
+              && request.resource.data.participantUid.matches('^[A-Za-z0-9]{20}$')
+              && request.resource.data.participantUid in get(housePath(request.resource.data.houseId)).data.memberUids
+              && exists(participantPath(request.resource.data.participantUid))));
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined'] && request.resource.data.reviewedAt == request.time;
+    }
+    match /familyParticipants/{id} {
+      allow read: if owner();
+      allow create: if owner() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','parentUid','houseId','status','createdAt'])
+        && request.resource.data.keys().hasAll(['name','parentUid','houseId','status','createdAt'])
+        && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+        && request.resource.data.status == 'active' && request.resource.data.createdAt == request.time
+        && getAfter(familyRequestPath(id)).data.status == 'approved'
+        && getAfter(familyRequestPath(id)).data.action == 'add'
+        && getAfter(familyRequestPath(id)).data.authorUid == request.resource.data.parentUid
+        && getAfter(familyRequestPath(id)).data.houseId == request.resource.data.houseId
+        && getAfter(familyRequestPath(id)).data.name == request.resource.data.name;
+      allow update: if owner() && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','withdrawnAt'])
+        && request.resource.data.status == 'withdrawn' && request.resource.data.withdrawnAt == request.time;
+    }
+    match /participantRoster/{id} {
+      allow read: if true;
+      allow create, update: if owner() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name']) && request.resource.data.keys().hasAll(['name'])
+        && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+        && getAfter(familyPath(id)).data.status == 'active'
+        && getAfter(familyPath(id)).data.name == request.resource.data.name;
+      allow delete: if owner() && getAfter(familyPath(id)).data.status == 'withdrawn';
+    }
     match /publicStandings/{season} {
       allow read: if true;
       allow create, update: if owner()
@@ -336,7 +387,7 @@ service cloud.firestore {
     match /ledgerEntries/{id} {
       function timedActivity(d) { return d.type in ['fitness','adventure']; }
       function validEntry(d) {
-        return d.keys().hasOnly(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt','minutes','familyCompanion','unverifiedReport'])
+        return d.keys().hasOnly(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt','minutes','familyCompanion','unverifiedReport','representedUid'])
           && d.keys().hasAll(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt'])
           && d.type in ['game','social','fitness','adventure']
           && (!('familyCompanion' in d) || (d.familyCompanion is bool && d.type in ['social','fitness','adventure']))
@@ -359,7 +410,9 @@ service cloud.firestore {
                   && (d.participantUids.size() >= 2 || (d.classification == 'pending' && d.outsiders.size() > 0))
                   && d.organizers.size() == 0 && d.hosts.size() == 0
                   && d.places.keys().hasAll(d.participantUids) && d.places.keys().hasOnly(d.participantUids))))
-          && ((publicReporter(d) && d.authorUid in d.participantUids) || (clubSubmitter() && d.get('unverifiedReport',false) == false && d.authorUid == request.auth.uid && (owner() || request.auth.uid in d.participantUids)))
+          && ((publicReporter(d) && ((!('representedUid' in d) && d.authorUid in d.participantUids)
+                || (bounded(d.get('representedUid',''),1,128) && d.representedUid in d.participantUids && exists(participantPath(d.representedUid)))))
+              || (clubSubmitter() && !('representedUid' in d) && d.get('unverifiedReport',false) == false && d.authorUid == request.auth.uid && (owner() || request.auth.uid in d.participantUids)))
           && d.status == 'submitted' && d.createdAt == request.time;
       }
       // Raw Ledger entries are Duke-only; guests read aggregate publicStandings.
