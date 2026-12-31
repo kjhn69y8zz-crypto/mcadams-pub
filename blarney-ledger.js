@@ -242,7 +242,7 @@ function typeChanged(){
  $('reportDetails').hidden=!type;updateSubmitAvailability();
  $('gameFields').hidden=type!=='game';$('socialHelp').hidden=!social;$('activityHelp').hidden=!activity;$('minutes').required=activity;$('qualifies').required=social;$('familyHelp').hidden=!(activity||social);if(!(activity||social))$('familyCompanion').checked=false;
  $('activityRule').textContent=type==='fitness'?'One credit for every completed 20 minutes of fitness; double with another member or eligible family companion.':'One credit per hour in nature, prorated; double with another member or eligible family companion.';
- if(type!==titleType){if(activity){$('time').value='';}else if(type&&!$('time').value){$('time').value=displayTime();}titleType=type;$('title').value='';$('gameTitle').value='';}syncTitleField();$('minutes').disabled=!activity;$('qualifies').disabled=!social;$('startTimeHelp').hidden=!activity;
+ if(type!==titleType){if(activity){$('time').value='';}else if(type&&!$('time').value){$('time').value=displayTime();}titleType=type;$('title').value='';$('gameTitle').value='';}syncTitleField();$('minutes').disabled=!activity;$('qualifies').disabled=!social;if($('startTimeHelp'))$('startTimeHelp').hidden=!activity;
  $('participantsTitle').textContent=social?'Attendees':activity?'Participants':next==='team'?'Teams and results':'Players and results';
  $('participantsHelp').textContent=social?'Choose everyone who attended; every registered attendee receives the same fellowship credit. Use the family checkbox for unsigned companions.':activity?'Choose only the registered participants who completed the activity. Use the family checkbox for unsigned companions.':next==='team'?'Choose each team’s players. The winning team is listed first; add teammates or additional teams if needed.':'Choose the players and their finishing places. For doubles or other team games, choose the team format above.';
  $('addPerson').hidden=next==='team';$('addPerson').textContent=social?'+ Add attendee':activity?'+ Add participant':'+ Add player';$('addTeam').hidden=next!=='team';
@@ -768,6 +768,7 @@ function listen(version){
    if(!embeddedReport){drawStandings();scheduleHistory(version)}
  },()=>{if(version!==sessionVersion)return;entriesReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to check existing results. Reload the Ledger before submitting.';status('Unable to load the secure ledger entries.');$('cupStandings').replaceChildren(make('p','Unable to load standings. Please reload.'));}));
 }
+$('report').noValidate=true;
 $('report').onsubmit=async e=>{
  e.preventDefault();if(submitting)return;
  if(!entriesReady||!rosterReady||!familyReady){reportStatus('The participant directory or Ledger is not ready. Wait a moment, or reload this page and try again. No entry was sent.');return;}
