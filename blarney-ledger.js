@@ -14,7 +14,7 @@ let traditionsRequests=[],traditionsBusy=false,profileFormId='',houseLinkHandled
 const requestedHouse=()=>{const id=new URLSearchParams(location.search).get('house')||'';return /^[a-f0-9]{64}$/.test(id)?id:''};
 let houses=new Map(),housesReady=false,houseRows=[],houseRowsReady=false,houseRequests=[],houseBusy=false;let user,owner=false,roster=new Map(),my=[],all=[],stops=[],sessionVersion=0,rosterReady=false,entriesReady=false,submitting=false,historyTimer=null;
 const pageSize=20,entryLimits=new Map();
-function updateSubmitAvailability(){$('submit').disabled=!$('type').value||!rosterReady||!familyReady||!entriesReady||submitting;}
+function updateSubmitAvailability(){$('submit').disabled=!$('type').value||submitting;$('submit').textContent=submitting?'Sending to Séamus…':'Submit to Séamus';}
 function updateLoadStatus(){const m=$('reportLoadStatus');m.textContent=!rosterReady||!familyReady?'Loading the participant directory…':!entriesReady?'Checking for previously recorded results…':'';updateSubmitAvailability();}
 const gameCatalog=[
  {
@@ -242,13 +242,13 @@ function typeChanged(){
  $('reportDetails').hidden=!type;updateSubmitAvailability();
  $('gameFields').hidden=type!=='game';$('socialHelp').hidden=!social;$('activityHelp').hidden=!activity;$('minutes').required=activity;$('qualifies').required=social;$('familyHelp').hidden=!(activity||social);if(!(activity||social))$('familyCompanion').checked=false;
  $('activityRule').textContent=type==='fitness'?'One credit for every completed 20 minutes of fitness; double with another member or eligible family companion.':'One credit per hour in nature, prorated; double with another member or eligible family companion.';
- if(type!==titleType){titleType=type;$('title').value='';$('gameTitle').value='';}syncTitleField();
+ if(type!==titleType){if(activity){$('time').value='';}else if(type&&!$('time').value){$('time').value=displayTime();}titleType=type;$('title').value='';$('gameTitle').value='';}syncTitleField();$('minutes').disabled=!activity;$('qualifies').disabled=!social;$('startTimeHelp').hidden=!activity;
  $('participantsTitle').textContent=social?'Attendees':activity?'Participants':next==='team'?'Teams and results':'Players and results';
  $('participantsHelp').textContent=social?'Choose everyone who attended; every registered attendee receives the same fellowship credit. Use the family checkbox for unsigned companions.':activity?'Choose only the registered participants who completed the activity. Use the family checkbox for unsigned companions.':next==='team'?'Choose each team’s players. The winning team is listed first; add teammates or additional teams if needed.':'Choose the players and their finishing places. For doubles or other team games, choose the team format above.';
  $('addPerson').hidden=next==='team';$('addPerson').textContent=social?'+ Add attendee':activity?'+ Add participant':'+ Add player';$('addTeam').hidden=next!=='team';
  if(next!==mode||!$('people').children.length){mode=next;renderPlayers(previous);}else updateOptions();
 }
-$('type').onchange=()=>{reportStatus('');typeChanged();seamusSay(seamusTypePrompt($('type').value))};$('format').onchange=typeChanged;
+$('type').onchange=()=>{reportStatus('');typeChanged();suggestSoloReporter();seamusSay(seamusTypePrompt($('type').value))};$('format').onchange=typeChanged;
 $('addPerson').onclick=()=>addRow($('people'),{},Math.min(32,$('people').children.length+1));$('addTeam').onclick=()=>addGroup([],1);
 function renderRoster(){typeChanged();}
 async function syncDirectory(existing,version=sessionVersion){
@@ -526,6 +526,8 @@ function syncGuardianReport(){
  replaceOptions($('guardianParticipant'),'Choose a family participant in the event…',selected.filter(uid=>familyRoster.has(uid)).map(uid=>[uid,familyRoster.get(uid)]));
 }
 $('guardianReport').onchange=syncGuardianReport;
+function suggestSoloReporter(){if(owner||!timed($('type').value)||$('guardianReport').checked)return;const uid=$('reporter').value,first=$('people').querySelector('.member');if(first&&!selectedPeople().length&&signedRoster.has(uid)){first.value=uid;updateOptions();}}
+$('reporter').onchange=suggestSoloReporter;
 function renderFamilyForm(){
  if(embeddedReport)return;
  replaceOptions($('familyParent'),'Choose your name…',[...signedRoster].sort((a,b)=>a[1].localeCompare(b[1])));
@@ -767,7 +769,10 @@ function listen(version){
  },()=>{if(version!==sessionVersion)return;entriesReady=false;updateSubmitAvailability();$('reportLoadStatus').textContent='Unable to check existing results. Reload the Ledger before submitting.';status('Unable to load the secure ledger entries.');$('cupStandings').replaceChildren(make('p','Unable to load standings. Please reload.'));}));
 }
 $('report').onsubmit=async e=>{
- e.preventDefault();if(!entriesReady||!rosterReady||!familyReady||submitting)return;const version=sessionVersion;submitting=true;updateSubmitAvailability();reportStatus('');
+ e.preventDefault();if(submitting)return;
+ if(!entriesReady||!rosterReady||!familyReady){reportStatus('The participant directory or Ledger is not ready. Wait a moment, or reload this page and try again. No entry was sent.');return;}
+ const invalid=$('report').querySelector(':invalid');if(invalid){const messages={reporter:'Choose your own signed display name.',guardianParticipant:'Choose the family participant you are reporting for.',type:'Choose the type of entry.',gameTitle:'Choose the game name.',title:'Enter the activity or event name.',minutes:'Enter the completed duration in whole minutes (1–1440).',qualifies:'Confirm the gathering was eligible and completed.',date:'Enter a valid date for the completed activity.',time:'Enter the approximate time the activity began (not when it ended).'};reportStatus(messages[invalid.id]||invalid.validationMessage||'Check the required fields and try again.');return;}
+ const version=sessionVersion;submitting=true;updateSubmitAvailability();reportStatus('Checking your entry…');let sendWait;
  try{
  const type=$('type').value,title=selectedTitle(type),date=$('date').value,time=$('time').value,round=$('round').value.trim(),social=type==='social',activity=timed(type),game=type==='game',minutes=activity?Number($('minutes').value):0,customVariant=game?$('variant').value.trim():'',classification=game?$('classification').value:'official',score=game?$('score').value.trim():'',outsiders=game?$('outsiders').value.trim():'',notes=$('notes').value.trim();
  const familyCompanion=!game&&$('familyCompanion').checked;
@@ -792,15 +797,16 @@ $('report').onsubmit=async e=>{
  if(game&&!outsiders&&!Object.values(places).includes(1))throw Error('Identify the winner or winning team.');
  if(game&&!outsiders&&new Set(Object.values(places)).size<2)throw Error('Choose distinct finishing places for opponents; teammates share a place.');
  if(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/.test([title,variant,score,outsiders,round,notes].join(' ')))throw Error('Keep personal email addresses out of shared entries.');
- if(activity){if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('Enter a completed duration of 1 to 1440 minutes.');if(new Date(date+'T'+time).getTime()+minutes*60000>Date.now())throw Error('Only completed activities can be recorded. Check the start time and duration.');const existingTimes=(owner?all:my).filter(d=>timed(d)&&['submitted','approved'].includes(d.status));if(existingTimes.some(d=>timeOverlap({date,time,minutes,participantUids},d)))throw Error('An existing fitness or outdoor entry overlaps this activity. Do not count the same time twice. Ask the Duke to review if needed.');}
+ if(activity){if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw Error('Enter a completed duration of 1 to 1440 minutes.');if(new Date(date+'T'+time).getTime()+minutes*60000>Date.now())throw Error('The start time plus duration is later than now. Enter the time your workout or outdoor activity began, not when it ended.');const existingTimes=(owner?all:my).filter(d=>timed(d)&&['submitted','approved'].includes(d.status));if(existingTimes.some(d=>timeOverlap({date,time,minutes,participantUids},d)))throw Error('An existing fitness or outdoor entry overlaps this activity. Do not count the same time twice. Ask the Duke to review if needed.');}
  const id=await fingerprint(activity?['timed-activity',date,time,participantUids]:[type,norm(title),norm(customVariant),date,time,norm(round),participantUids]);
  const existing=(owner?all:my).find(x=>x.id===id);
  if(existing)throw Error('This event is already in the ledger. Do not submit it again.');
  const related=(owner?all:my).filter(x=>x.type===type&&x.date===date&&norm(x.title)===norm(title)&&x.participantUids.some(uid=>participantUids.includes(uid))&&x.status!=='duplicate'&&x.status!=='declined');
  if(related.length&&!confirm('A similar entry already exists on this date. Submit only if this is a separate event or round. Continue?')){reportStatus('No entry recorded. Check the existing result before reporting again.');return;}
+ reportStatus('Sending your entry to the Ledger…');sendWait=setTimeout(()=>{if(version===sessionVersion&&submitting)reportStatus('Still waiting for the Ledger to confirm. Please keep this page open and do not submit the same entry again.')},10000);
  await setDoc(ref('ledgerEntries',id),{type,title,variant,date,time,round,classification,score,outsiders,notes,participantUids,participantNames,places,organizers,hosts,...(activity?{minutes}:{}),...(familyCompanion?{familyCompanion:true}:{}),authorUid:reporter,...(representedUid?{representedUid}:{}),...(!owner?{unverifiedReport:true}:{}),status:'submitted',createdAt:serverTimestamp()});
  reportStatus('Well done! '+title+' is recorded in the Ledger, once for everyone. It is private until the Duke reviews it. Approved results will appear in the standings.');$('report').reset();$('date').value=displayDate();$('time').value=displayTime();$('people').replaceChildren();renderRoster();seamusSay('Another page in the Ledger! What else would you like to log?');
- }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, or the Ledger is unavailable. Ask the Duke before submitting a second report.':err.message||'Unable to report event.')}finally{if(version===sessionVersion){submitting=false;updateSubmitAvailability()}}
+ }catch(err){reportStatus(err.code==='permission-denied'?'The entry may already exist, or the Ledger is unavailable. Ask the Duke before submitting a second report.':err.message||'Unable to report event.')}finally{clearTimeout(sendWait);if(version===sessionVersion){submitting=false;updateSubmitAvailability()}}
 };
 $('savePreference').onclick=async()=>{try{await setDoc(ref('ledgerPreferences',user.uid),{emailOptIn:$('emailOptIn').checked,updatedAt:serverTimestamp()});$('prefStatus').textContent=$('emailOptIn').checked?'Email opt-in saved. Delivery will begin only after a mail service is enabled. Private in-app notifications are active.':'Email opt-in disabled. Private in-app notifications remain active.'}catch{$('prefStatus').textContent='Could not save your preference.'}};
 $('signout').onclick=()=>logout();
