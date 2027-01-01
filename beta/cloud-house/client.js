@@ -1,5 +1,5 @@
 // Private-house v2 client. The staged rules must pass emulator tests before activation.
-import {auth,login,logout,observeAuth} from '../../firebase-menu.js?v=2';
+import {auth,login,logout,observeAuth,isOwner} from '../../firebase-menu.js?v=2';
 import {createUserWithEmailAndPassword,sendEmailVerification,sendPasswordResetEmail} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
 import {getFirestore,doc,collection,getDoc,setDoc,updateDoc,writeBatch,serverTimestamp,Timestamp,FieldPath,onSnapshot,query,where} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 export {auth,login,logout,observeAuth};
@@ -59,7 +59,7 @@ export const templates=Object.freeze({together:{cap:10,group:2,active:1},league:
 
 const clean=(x,min,max,label)=>{let s=String(x??'').trim();if(s.length<min||s.length>max)throw Error(label+' must be '+min+'–'+max+' characters.');return s};
 const number=(x,min,max,label)=>{let n=Number(x);if(!Number.isInteger(n)||n<min||n>max)throw Error('Invalid '+label+'.');return n};
-const verified=()=>{const u=auth.currentUser;if(!u?.emailVerified)throw Error('Sign in and verify your email before joining a private house.');return u};
+const verified=()=>{const u=auth.currentUser;if(!u||(!isOwner(u)&&!u.emailVerified))throw Error('Sign in and verify your email before joining a private house.');return u};
 function settings(d){if(!Object.hasOwn(templates,d.template))throw Error('Choose a valid template.');return {name:clean(d.name,3,80,'House name'),tradition:clean(d.tradition,0,500,'Tradition'),template:d.template,reward:clean(d.reward,0,100,'Recognition'),rules:{cap:number(d.rules.cap,1,50,'weekly cap'),group:number(d.rules.group,1,5,'group points'),active:number(d.rules.active,0,5,'outdoor bonus')}}}
 const ref=(houseId,area,id)=>doc(db,houses,houseId,area,id);
 export async function register(email,password){const result=await createUserWithEmailAndPassword(auth,email.trim(),password);await sendEmailVerification(result.user);return result.user}
