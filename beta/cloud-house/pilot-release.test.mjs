@@ -34,7 +34,7 @@ test('invited verified member joins the founder house and submits one record; un
  await assertSucceeds(setDoc(activity(relative),event));await assertSucceeds(getDoc(activity(duke)));await assertFails(getDoc(activity(stranger)));await assertFails(getDoc(activity(anon)));
  await assertFails(updateDoc(activity(relative),{status:'approved',reviewedBy:member,reviewedAt:serverTimestamp()}));await assertSucceeds(updateDoc(activity(duke),{status:'approved',reviewedBy:founder,reviewedAt:serverTimestamp()}));await assertSucceeds(getDoc(activity(relative)));
 });
-test('merged rules retain legacy owner's access and public roster reads',async()=>{
+test('merged rules retain legacy owner access and public roster reads',async()=>{
  await assertSucceeds(getDocs(collection(anon,'ledgerRoster')));
  await assertSucceeds(getDocs(collection(duke,'members')));
  await assertFails(getDocs(collection(stranger,'members')));
