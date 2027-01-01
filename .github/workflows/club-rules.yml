@@ -33,21 +33,22 @@ jobs:
           const score=new Function('roster','serverTimestamp',[
            block('const gameCatalog=','const otherGame='),
            ...['const timed=','const kindLabel=','function sharedActivity(','function credits(','function norm(','function getPoints(','function resultGroups(','function isTeamGame(','function gameVariant(','const seasonYear=','const gameDivisions=','function gameDivision('].map(line),
+           block('function fitnessCreditsByEntry(','function credits('),
            block('function competitiveCupScore(','function drawCup('),
            block('const safePublicLabel=','let publishing='),
            'return publicSeason;'
           ].join('\n'))(roster,()=>null);
           const game=(participants,winner,status='approved')=>({date:'2026-12-25',status,type:'game',classification:'official',title:'English darts',variant:'',participantUids:participants,participantNames:participants.map(x=>roster.get(x)),places:Object.fromEntries(participants.map(x=>[x,x===winner?1:2])),notes:'private@example.com'});
           const fit=(uid,minutes)=>({date:'2027-01-01',status:'approved',type:'fitness',participantUids:[uid],minutes});
-          const entries=[game(['a','b'],'a'),game(['a','c'],'c'),game(['c','d'],'d'),game(['b','c'],'b','submitted'),fit('a',20),fit('b',40),fit('c',80)];
+          const entries=[game(['a','b'],'a'),game(['a','c'],'c'),game(['c','d'],'d'),game(['b','c'],'b','submitted'),fit('a',20),fit('b',40),{...fit('c',80),familyCompanion:true}];
           const full=score(2027,entries),house=score(2027,entries,new Set(['a','b'])),overlap=score(2027,entries,new Set(['a','c']));
           assert.equal(full.summary.games,3);assert.equal(house.summary.games,2);assert.equal(overlap.summary.games,3);
           assert.deepEqual(house.cup.map(x=>x.name).sort(),['Alice','Bob']);
           assert.equal(house.cup.find(x=>x.name==='Alice').played,2);
           assert.equal(house.cup.find(x=>x.name==='Alice').wins,1);
           assert.equal(house.cup.find(x=>x.name==='Bob').played,1);
-          assert.equal(house.cup.find(x=>x.name==='Alice').fitnessScore,7.5);
-          assert.equal(full.cup.find(x=>x.name==='Alice').fitnessScore,3.75);
+          assert.equal(house.cup.find(x=>x.name==='Alice').fitnessScore,15);
+          assert.equal(full.cup.find(x=>x.name==='Alice').fitnessScore,7.5);
           assert.equal(overlap.cup.find(x=>x.name==='Alice').played,2);
           assert.equal(score(2027,entries,new Set()).summary.games,0);
           assert.ok(!JSON.stringify(house).includes('private@example.com'));
@@ -56,7 +57,7 @@ jobs:
           console.log('PASS: actual scoring function, cross-house games, overlapping houses, pending exclusion, private fields and within-house normalization.');
           roster.set('kid','Little Falcon');
           const withKid=score(2027,[{...fit('kid',40),authorUid:'a',representedUid:'kid'}],new Set(['a','kid']));
-          assert.equal(withKid.cup.length,1);assert.equal(withKid.cup[0].name,'Little Falcon');assert.equal(withKid.cup[0].fitness,2);
+          assert.equal(withKid.cup.length,1);assert.equal(withKid.cup[0].name,'Little Falcon');assert.equal(withKid.cup[0].fitness,1);
           roster.delete('kid');
           assert.equal(score(2027,[fit('kid',40)],new Set(['a','kid'])).cup.length,0);
           console.log('PASS: participant receives credit, non-participating guardian does not, withdrawn alias excluded.');
@@ -76,6 +77,16 @@ jobs:
           assert.equal(fellowship.cup.find(x=>x.name==='Bob').social,1);
           assert.equal(fellowship.cup.find(x=>x.name==='Alice').socialScore,10);
           assert.equal(score(2027,[fit('a',20)]).cup[0].total,15);
+          // One fitness base credit per person per date, with at most one shared bonus.
+          const fitnessRows=[fit('a',120),{...fit('a',40),time:'09:00'},{...fit('a',20),time:'10:00',participantUids:['a','b']},{...fit('a',60),time:'11:00',participantUids:['a','b']},{...fit('a',20),date:'2027-01-02'}, {...fit('c',10),time:'08:00'},{...fit('c',10),time:'09:00'}, {...fit('b',60),date:'2027-01-02',status:'submitted'}];
+          const capped=score(2027,fitnessRows);
+          assert.equal(capped.summary.fitnessDailyCap,true);
+          assert.equal(capped.cup.find(x=>x.name==='Alice').fitness,3);
+          assert.equal(capped.cup.find(x=>x.name==='Bob').fitness,2);
+          assert.equal(capped.cup.find(x=>x.name==='Cora').fitness,1);
+          assert.equal(capped.groups.find(x=>x.kind==='fitness').rows.find(x=>x.name==='Alice').points,3);
+          assert.equal(score(2027,fitnessRows,new Set(['a'])).cup[0].fitness,3);
+          console.log('PASS: daily cap, shared bonus cap, split sessions, separate days, pending exclusion, house standings.');
           const outdoors=score(2027,[{...fit('a',60),type:'adventure'}]);
           assert.equal(outdoors.cup[0].adventureScore,15);
           console.log('PASS: revised 60/15/15/10 scoring and equal fellowship credit, no minimum to rank.');
