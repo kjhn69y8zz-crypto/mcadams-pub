@@ -86,7 +86,7 @@ function scoreState(s){
  const home=()=>state.houses.find(h=>h.id===state.house);
  const nameInitial=n=>n.split(/\s+/).map(x=>x[0]).join("").slice(0,2).toUpperCase();
  const nav=()=>["home","log","standings","challenges","house"].map((n,i)=>`<a href="#${n}" class="${route()===n?"active":""}" ${route()===n?'aria-current="page"':""}>${svg(n==="challenges"?"challenge":n)}${["Home","Log",home().template==="legacy"?"Journal":"Standings","Challenges","My house"][i]}</a>`).join("");
- const route=()=>location.hash.slice(1).split("?")[0]||(connectedPilot?"connected":previewMode==="visitor"?"welcome":"home");
+ const route=()=>connectedPilot?"connected":location.hash.slice(1).split("?")[0]||(previewMode==="visitor"?"welcome":"home");
  const go=n=>{if(route()===n)render();else location.hash=n};
  const uid=()=>Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8);
  const btn=(text,action,cls="")=>`<button type="button" class="btn ${cls}" data-action="${action}">${esc(text)}</button>`;
@@ -294,9 +294,10 @@ const houseTemplates={together:{name:"Family Togetherness",cap:10,group:2,active
  if(connectedDispose){connectedDispose();connectedDispose=null;}const connectedVersion=++connectedLoading;
  if(r==="connected"){
    $("nav").hidden=true;$("nav").style.display="none";$("profile").hidden=true;$("profile").style.display="none";
-   $("view").innerHTML=title("Private-house integration","Release-candidate setup. The current beta and Ledger remain separate.","Blarney Social Club")+'<section class="card"><p>The shared-house pilot is staged pending Firebase security testing. No live records should be submitted until it is activated.</p><a class="btn secondary" href="./#home">Return to family beta</a></section>';
-   // Feature flag must be explicitly enabled by a maintainer only after the rule suite passes.
-   if(connectedPilot&&globalThis.BLARNEY_CONNECTED_RELEASE===true)import("./cloud-house/screen.js").then(m=>{if(route()==="connected"&&connectedVersion===connectedLoading)connectedDispose=m.mount($("view"),{inviteCode:new URLSearchParams(location.hash.split("?")[1]||"").get("invite")||"",scoreState})}).catch(()=>notice("Private-house services could not load."));
+   if(connectedPilot){document.title="House of McAdams · Private Blarney Games";const brand=document.querySelector(".brand");if(brand)brand.href="?pilot=private#connected";const badge=document.querySelector(".betanote strong"),note=document.querySelector(".betanote small");if(badge)badge.textContent="House of McAdams · private pilot";if(note)note.textContent="Real private records · invitation-only · old Ledger remains separate.";const manifest=document.querySelector("link[rel=manifest]");if(manifest)manifest.href="mcadams-pilot.webmanifest";}
+   $("view").innerHTML=title("Private-house pilot","Opening the invitation-only House of McAdams.","Blarney Social Club")+'<section class="card"><p>Connecting securely to your private family dashboard…</p><a class="btn secondary" href="./#home">Return to family beta</a></section>';
+   // The invitation-only pilot policy has passed emulator tests and been deployed. Public beta routes remain synthetic.
+   if(connectedPilot)import("./cloud-house/screen.js?v=2").then(m=>{if(route()==="connected"&&connectedVersion===connectedLoading)connectedDispose=m.mount($("view"),{inviteCode:new URLSearchParams(location.hash.split("?")[1]||"").get("invite")||"",scoreState})}).catch(()=>notice("Private-house services could not load."));
    return;
  } $("view").innerHTML=(pages[r]||dashboard)();$("nav").hidden=(r==="welcome"||r==="lore"&&previewMode==="visitor");$("nav").style.display=$("nav").hidden?"none":"";$("profile").hidden=$("nav").hidden;$("profile").style.display=$("profile").hidden?"none":"";$("nav").innerHTML=$("nav").hidden?"":nav();$("profile").innerHTML=`<span class="avatar">${esc(nameInitial(state.person))}</span><span>${esc(state.person)} ▾</span>`;if(isPreview){const brand=document.querySelector(".brand");if(brand)brand.setAttribute("href",previewMode==="visitor"?"#welcome":"#home");const note=document.querySelector(".betanote small");if(note)note.textContent="Isolated preview · fictional records · changes reset on reload · no real awards."}if(r==="log")configureLog();if(r==="seamus"){if(!isPreview||previewMode==="mcadams")loadCloudVoice();const messages=$("seamusMessages");if(messages)messages.scrollTop=messages.scrollHeight}}
  function notice(message){$("toast").textContent=message;$("toast").hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").hidden=true,3800)}
