@@ -1,0 +1,27 @@
+name: Test private-house pilot security
+on:
+  push:
+    branches: [main]
+    paths: ['beta/cloud-house/**', '.github/workflows/private-house-pilot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install test dependencies
+        run: npm install --no-save --package-lock=false firebase@11.10.0 @firebase/rules-unit-testing@4.0.1 firebase-tools@14.0.0
+      - name: Check staged private-house security rules in the emulator
+        run: |
+          printf '%s\n' '{"firestore":{"rules":"beta/cloud-house/firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > firebase.private-pilot.test.json
+          npx firebase emulators:exec --only firestore --project demo-blarney-private-houses --config firebase.private-pilot.test.json 'node --test beta/cloud-house/security.test.mjs'
