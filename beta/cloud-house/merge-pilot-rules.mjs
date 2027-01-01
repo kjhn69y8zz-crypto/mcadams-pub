@@ -5,7 +5,6 @@ export function mergePilotRules(legacy,staged){
  const prefix=' match /databases/{database}/documents {';
  const start=staged.indexOf(prefix);
  if(start<0||!staged.trimEnd().endsWith('}\n }\n}'))throw Error('Unexpected staged rules wrapper.');
- if(legacy.includes('blarneyV2Houses'))throw Error('V2 rules already present; inspect before merging.');
  let inner=staged.slice(start+prefix.length).trimEnd();
  const wrapperEnd=inner.lastIndexOf('\n }\n}');
  if(wrapperEnd<0)throw Error('Missing closing wrapper.');
@@ -15,7 +14,9 @@ export function mergePilotRules(legacy,staged){
  inner=inner.replace(gate,'allow create: if owner() && v2Signed() && !exists(v2Profile(request.auth.uid))');
  const end=legacy.lastIndexOf('\n  }\n}');
  if(end<0)throw Error('Unexpected legacy rules wrapper.');
- return legacy.slice(0,end)+'\n    // Invitation-only McAdams pilot; only the established Duke may create a house.\n'+inner+'\n'+legacy.slice(end);
+ const insertion='\n    // Invitation-only McAdams pilot; only the established Duke may create a house.\n'+inner+'\n';
+ if(legacy.includes('blarneyV2Houses')){if(!legacy.slice(0,end).endsWith(insertion))throw Error('V2 rules differ from the tested pilot block; inspect before merging.');return legacy;}
+ return legacy.slice(0,end)+insertion+legacy.slice(end);
 }
 if(process.argv[1]&&process.argv[1].endsWith('merge-pilot-rules.mjs')){
  const [legacy,staged]=await Promise.all([readFile(new URL('../../firestore.rules',import.meta.url),'utf8'),readFile(new URL('./firestore.rules',import.meta.url),'utf8')]);
