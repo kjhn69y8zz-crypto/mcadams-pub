@@ -1,0 +1,17 @@
+{
+  "name": "blarney-voice-beta",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "@google-cloud/storage": "^7.16.0",
+    "google-auth-library": "^9.15.0"
+  }
+}
