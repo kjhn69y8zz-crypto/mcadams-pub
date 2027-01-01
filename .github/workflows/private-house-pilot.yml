@@ -2,7 +2,7 @@ name: Test private-house pilot security
 on:
   push:
     branches: [main]
-    paths: ['beta/cloud-house/**', '.github/workflows/private-house-pilot.yml']
+    paths: ['firestore.rules', 'beta/cloud-house/**', '.github/workflows/private-house-pilot.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,4 +24,4 @@ jobs:
       - name: Check staged private-house security rules in the emulator
         run: |
           printf '%s\n' '{"firestore":{"rules":"beta/cloud-house/firestore.rules"},"emulators":{"firestore":{"port":8080},"ui":{"enabled":false}}}' > firebase.private-pilot.test.json
-          npx firebase emulators:exec --only firestore --project demo-blarney-private-houses --config firebase.private-pilot.test.json 'node --test beta/cloud-house/security.test.mjs'
+          npx firebase emulators:exec --only firestore --project demo-blarney-private-houses --config firebase.private-pilot.test.json 'node --test beta/cloud-house/security.test.mjs && node --test beta/cloud-house/pilot-release.test.mjs'
