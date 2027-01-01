@@ -14,8 +14,17 @@ export function mergePilotRules(legacy,staged){
  inner=inner.replace(gate,'allow create: if owner() && v2Signed() && !exists(v2Profile(request.auth.uid))');
  const end=legacy.lastIndexOf('\n  }\n}');
  if(end<0)throw Error('Unexpected legacy rules wrapper.');
- const insertion='\n    // Invitation-only McAdams pilot; only the established Duke may create a house.\n'+inner+'\n';
- if(legacy.includes('blarneyV2Houses')){if(!legacy.slice(0,end).endsWith(insertion))throw Error('V2 rules differ from the tested pilot block; inspect before merging.');return legacy;}
+ const prefixNote='\n    // Invitation-only McAdams pilot; only the established Duke may create a house.\n';
+ const previous=prefixNote+inner+'\n';
+ const signed='function v2Signed() { return request.auth != null && request.auth.token.email_verified == true; }';
+ if(inner.split(signed).length!==2)throw Error('Expected exactly one V2 sign-in guard.');
+ const insertion=prefixNote+inner.replace(signed,'function v2Signed() { return owner() || (request.auth != null && request.auth.token.email_verified == true); }')+'\n';
+ if(legacy.includes('blarneyV2Houses')){
+   const before=legacy.slice(0,end);
+   if(before.endsWith(insertion))return legacy;
+   if(!before.endsWith(previous))throw Error('V2 rules differ from the tested pilot block; inspect before merging.');
+   return before.slice(0,-previous.length)+insertion+legacy.slice(end);
+ }
  return legacy.slice(0,end)+insertion+legacy.slice(end);
 }
 if(process.argv[1]&&process.argv[1].endsWith('merge-pilot-rules.mjs')){
