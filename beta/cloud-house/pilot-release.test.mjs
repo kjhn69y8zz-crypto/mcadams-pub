@@ -12,14 +12,14 @@ before(async()=>{
  const [legacy,staged]=await Promise.all([readFile(new URL('../../firestore.rules',import.meta.url),'utf8'),readFile(new URL('./firestore.rules',import.meta.url),'utf8')]);
  env=await initializeTestEnvironment({projectId:'demo-blarney-private-houses',firestore:{rules:mergePilotRules(legacy,staged)}});
  await env.clearFirestore();
- duke=env.authenticatedContext(founder,{email:'duke@example.test',email_verified:true}).firestore();
+ duke=env.authenticatedContext(founder,{email:'duke@example.test',email_verified:false}).firestore();
  relative=env.authenticatedContext(member,{email:'invited@example.test',email_verified:true}).firestore();
  stranger=env.authenticatedContext('stranger',{email:'stranger@example.test',email_verified:true}).firestore();
  anon=env.unauthenticatedContext().firestore();
 });
 after(async()=>{await env?.cleanup()});
 function create(db,uid,id,name){const b=writeBatch(db);b.set(hp(db,id),{...config,ownerUid:uid,members:{[uid]:name},createdAt:serverTimestamp()});b.set(pp(db,uid),{houseId:id,registeredName:name,inviteCode:'',createdAt:serverTimestamp()});return b.commit()}
-test('only existing Duke can establish the pilot, with no public reads or secondary house',async()=>{
+test('only existing authenticated Duke can establish pilot even without email verification; no public reads or secondary house',async()=>{
  await assertFails(create(stranger,'stranger','unapproved-house','Stranger'));
  await assertSucceeds(create(duke,founder,house,'Duke'));
  await assertFails(create(duke,founder,'duplicate-house','Duke'));
@@ -28,6 +28,8 @@ test('only existing Duke can establish the pilot, with no public reads or second
 test('invited verified member joins the founder house and submits one record; unrelated users denied',async()=>{
  await assertSucceeds(setDoc(invite(duke),{houseId:house,email:'invited@example.test',registeredName:'Invited Full Name',state:'open',createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+86400000)}));
  await assertFails(getDoc(invite(stranger)));
+ const unverifiedRelative=env.authenticatedContext('unverified-relative',{email:'invited@example.test',email_verified:false}).firestore();
+ await assertFails(getDoc(invite(unverifiedRelative)));await assertFails(getDoc(hp(unverifiedRelative)));
  const b=writeBatch(relative);b.set(pp(relative,member),{houseId:house,registeredName:'Invited Full Name',inviteCode:code,createdAt:serverTimestamp()});b.update(hp(relative),new FieldPath('members',member),'Invited Full Name');b.update(invite(relative),{state:'used',usedBy:member,usedAt:serverTimestamp()});await assertSucceeds(b.commit());
  const activity=db=>doc(db,'blarneyV2Houses',house,'activities','fitness');
  const event={authorUid:member,type:'fitness',title:'Walk',gameId:'',activityDate:'2027-01-01',minutes:20,participantUids:[member,founder],winnerUids:[],result:'friendly',companion:false,intentional:true,status:'pending',initiativeId:'',contribution:false,contributionNotes:'',submittedAt:serverTimestamp()};
