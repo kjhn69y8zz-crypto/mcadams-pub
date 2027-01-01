@@ -45,3 +45,44 @@ test('private petitions: author and administrator only; no public reads',async()
  await assertSucceeds(getDoc(rec(owner,'petitions')));await assertFails(getDoc(rec(member,'petitions')));await assertFails(getDocs(collection(member,'blarneyV2Houses',houseId,'petitions')));
  await assertSucceeds(getDocs(query(collection(member,'blarneyV2Houses',houseId,'petitions'),where('authorUid','==','member'))));
 });
+
+test('a verified second house cannot read or write any other house data',async()=>{
+ const b=writeBatch(other);b.set(h(other,'family-b'),{...config,name:'Second House',ownerUid:'other',members:{other:'Other Full Name'},createdAt:serverTimestamp()});
+ b.set(p(other,'other'),{houseId:'family-b',registeredName:'Other Full Name',inviteCode:'',createdAt:serverTimestamp()});await assertSucceeds(b.commit());
+ await assertSucceeds(getDoc(h(other,'family-b')));await assertFails(getDoc(h(owner,'family-b')));await assertFails(getDoc(h(other)));
+ for(const area of ['activities','challenges','nominations','memories','petitions']){
+   await assertFails(getDocs(collection(other,'blarneyV2Houses',houseId,area)));
+   await assertFails(getDocs(collection(owner,'blarneyV2Houses','family-b',area)));
+ }
+ await assertFails(setDoc(rec(other,'activities','cross-write'),{...activity,authorUid:'other',participantUids:['other'],winnerUids:[],result:'friendly',type:'fitness',title:'Walk',gameId:'',submittedAt:serverTimestamp()}));
+});
+test('unverified account and incomplete or expired invitation cannot create access',async()=>{
+ const db=env.authenticatedContext('unverified',{email:'unverified@example.test',email_verified:false}).firestore();
+ const batch=writeBatch(db);
+ batch.set(h(db,'unverified-house'),{...config,ownerUid:'unverified',members:{unverified:'Unverified Full Name'},createdAt:serverTimestamp()});
+ batch.set(p(db,'unverified'),{houseId:'unverified-house',registeredName:'Unverified Full Name',inviteCode:'',createdAt:serverTimestamp()});
+ await assertFails(batch.commit());await assertFails(getDoc(h(db)));
+ const expiredCode='e'.repeat(48),expiredEmail='expired@example.test';
+ await assertFails(setDoc(inv(owner,expiredCode),{houseId,email:expiredEmail,registeredName:'Expired Member',state:'open',createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()-60000)}));
+ await env.withSecurityRulesDisabled(async ctx=>{
+   await setDoc(inv(ctx.firestore(),expiredCode),{houseId,email:expiredEmail,registeredName:'Expired Member',state:'open',createdAt:Timestamp.fromMillis(Date.now()-120000),expiresAt:Timestamp.fromMillis(Date.now()-60000)});
+ });
+ const stale=env.authenticatedContext('expired',{email:expiredEmail,email_verified:true}).firestore();
+ const redeem=writeBatch(stale);redeem.set(p(stale,'expired'),{houseId,registeredName:'Expired Member',inviteCode:expiredCode,createdAt:serverTimestamp()});
+ redeem.update(h(stale),new FieldPath('members','expired'),'Expired Member');redeem.update(inv(stale,expiredCode),{state:'used',usedBy:'expired',usedAt:serverTimestamp()});
+ await assertFails(redeem.commit());await assertFails(getDoc(h(stale)));
+});
+test('challenge, nomination and memory permissions use the house boundary',async()=>{
+ const challenge={authorUid:'member',title:'Sunday game',description:'Play together',period:'weekly',startDate:'2027-01-01',endDate:'2027-01-07',allowSolo:false,bonus:0,status:'pending',submittedAt:serverTimestamp()};
+ await assertSucceeds(setDoc(rec(member,'challenges','challenge'),challenge));
+ await assertFails(updateDoc(rec(member,'challenges','challenge'),{status:'approved',reviewedBy:'member',reviewedAt:serverTimestamp(),bonus:2,allowSolo:false}));
+ await assertSucceeds(updateDoc(rec(owner,'challenges','challenge'),{status:'approved',reviewedBy:'owner',reviewedAt:serverTimestamp(),bonus:2,allowSolo:false}));
+ await assertFails(getDoc(rec(other,'challenges','challenge')));
+ const nomination={authorUid:'member',nomineeUid:'owner',reason:'Helped the family',status:'pending',submittedAt:serverTimestamp()};
+ await assertSucceeds(setDoc(rec(member,'nominations','nomination'),nomination));
+ await assertFails(setDoc(rec(member,'nominations','self'),{...nomination,nomineeUid:'member'}));
+ await assertFails(updateDoc(rec(member,'nominations','nomination'),{status:'awarded',reviewedBy:'member',reviewedAt:serverTimestamp()}));
+ await assertSucceeds(updateDoc(rec(owner,'nominations','nomination'),{status:'awarded',reviewedBy:'owner',reviewedAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(rec(member,'memories','memory'),{authorUid:'member',title:'Game night',text:'We played darts together.',createdAt:serverTimestamp()}));
+ await assertSucceeds(getDoc(rec(owner,'memories','memory')));await assertFails(getDoc(rec(other,'memories','memory')));
+});
