@@ -454,7 +454,7 @@ service cloud.firestore {
     }
     // Invitation-only McAdams pilot; only the established Duke may create a house.
 
-  function v2Signed() { return request.auth != null && request.auth.token.email_verified == true; }
+  function v2Signed() { return owner() || (request.auth != null && request.auth.token.email_verified == true); }
   function v2Profile(uid) { return /databases/$(database)/documents/blarneyV2Profiles/$(uid); }
   function v2House(h) { return /databases/$(database)/documents/blarneyV2Houses/$(h); }
   function v2Invite(c) { return /databases/$(database)/documents/blarneyV2Invites/$(c); }
