@@ -1,6 +1,6 @@
 // Test the actual merged invitation-only pilot policy on an emulator.
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp, Timestamp, FieldPath, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, writeBatch, serverTimestamp, Timestamp, FieldPath, collection, getDocs, query, where } from 'firebase/firestore';
 import { readFile } from 'node:fs/promises';
 import { test,before,after } from 'node:test';
 import { mergePilotRules } from './merge-pilot-rules.mjs';
@@ -48,7 +48,14 @@ test('one-use private link and password allow a request, but not membership or p
  const duplicate=env.authenticatedContext('duplicate',{email:'invited@example.test',email_verified:false}).firestore();
  await assertFails(claim(duplicate,'duplicate'));await assertFails(approve(duke,member,code,'Wrong Name'));
  await assertFails(updateDoc(hp(duke),new FieldPath('members','intruder'),'Intruder','lastAdmissionUid','intruder'));
- await assertSucceeds(getDoc(jp(duke)));await assertSucceeds(approve(duke));
+ await assertSucceeds(getDoc(jp(duke)));
+ await assertSucceeds(getDocs(query(collection(duke,'blarneyV2JoinRequests'),where('houseId','==',house))));
+ await assertSucceeds(getDocs(query(collection(duke,'blarneyV2Invites'),where('houseId','==',house))));
+ await assertFails(getDocs(query(collection(relative,'blarneyV2JoinRequests'),where('houseId','==',house))));
+ await assertFails(getDocs(query(collection(stranger,'blarneyV2Invites'),where('houseId','==',house))));
+ await assertFails(getDocs(collection(duke,'blarneyV2Invites')));
+ await assertFails(getDocs(collection(duke,'blarneyV2JoinRequests')));
+ await assertSucceeds(approve(duke));
  await assertSucceeds(getDoc(hp(relative)));await assertSucceeds(getDoc(pp(relative,member)));await assertFails(getDoc(hp(stranger)));
  const activity=db=>doc(db,'blarneyV2Houses',house,'activities','fitness');
  const event={authorUid:member,type:'fitness',title:'Walk',gameId:'',activityDate:'2027-01-01',minutes:20,participantUids:[member,founder],winnerUids:[],result:'friendly',companion:false,intentional:true,status:'pending',initiativeId:'',contribution:false,contributionNotes:'',submittedAt:serverTimestamp()};
