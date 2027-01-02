@@ -454,10 +454,11 @@ service cloud.firestore {
     }
     // Invitation-only McAdams pilot; only the established Duke may create a house.
 
-  function v2Signed() { return owner() || (request.auth != null && request.auth.token.email_verified == true); }
+  function v2Signed() { return request.auth != null && request.auth.token.email is string; }
   function v2Profile(uid) { return /databases/$(database)/documents/blarneyV2Profiles/$(uid); }
   function v2House(h) { return /databases/$(database)/documents/blarneyV2Houses/$(h); }
   function v2Invite(c) { return /databases/$(database)/documents/blarneyV2Invites/$(c); }
+  function v2Join(uid) { return /databases/$(database)/documents/blarneyV2JoinRequests/$(uid); }
   function v2Member(h) { return v2Signed() && request.auth.uid in get(v2House(h)).data.members; }
   function v2Admin(h) { return v2Member(h) && get(v2House(h)).data.ownerUid == request.auth.uid; }
   function v2Str(x,n,m) { return x is string && x.size() >= n && x.size() <= m; }
@@ -468,65 +469,102 @@ service cloud.firestore {
      && v2Fields(d.rules,['cap','group','active']) && d.rules.cap is int && d.rules.cap >= 1 && d.rules.cap <= 50
      && d.rules.group is int && d.rules.group >= 1 && d.rules.group <= 5 && d.rules.active is int && d.rules.active >= 0 && d.rules.active <= 5;
   }
-  function v2CanRedeem(c,h,registeredName) {
-   let i = get(v2Invite(c)).data;
-   let after = getAfter(v2Invite(c)).data;
-   return v2Signed() && c.matches('^[a-f0-9]{48}$') && i.state == 'open'
-     && i.houseId == h && i.email == request.auth.token.email && i.expiresAt > request.time
-     && i.registeredName == registeredName && after.state == 'used' && after.usedBy == request.auth.uid
-     && after.usedAt == request.time;
+  // Claiming a private invitation does not add the applicant to the house.
+  function v2NewJoin(uid,d) {
+   let i = get(v2Invite(d.inviteCode)).data;
+   let a = getAfter(v2Invite(d.inviteCode)).data;
+   return v2Signed() && uid == request.auth.uid && !exists(v2Profile(uid))
+     && v2Fields(d,['houseId','registeredName','email','inviteCode','state','createdAt'])
+     && d.inviteCode.matches('^[a-f0-9]{48}$') && d.state == 'pending' && d.createdAt == request.time
+     && i.state == 'open' && i.expiresAt > request.time && i.houseId == d.houseId
+     && i.email == request.auth.token.email && d.email == i.email && d.registeredName == i.registeredName
+     && a.state == 'claimed' && a.claimedBy == uid && a.claimedAt == request.time;
+  }
+  function v2Admission(uid,h,n,c) {
+   let j=get(v2Join(uid)).data;
+   let a=getAfter(v2Join(uid)).data;
+   let i=getAfter(v2Invite(c)).data;
+   return v2Admin(h) && j.state=='pending' && j.houseId==h && j.registeredName==n && j.inviteCode==c
+     && a.state=='approved' && a.reviewedBy==request.auth.uid && a.reviewedAt==request.time
+     && i.state=='used' && i.usedBy==uid && i.usedAt==request.time;
+  }
+  match /blarneyV2JoinRequests/{uid} {
+   allow get: if v2Signed() && (uid==request.auth.uid || v2Admin(resource.data.houseId));
+   allow list: if v2Admin(resource.data.houseId);
+   allow create: if v2NewJoin(uid,request.resource.data);
+   allow update: if (resource.data.state=='declined' && v2NewJoin(uid,request.resource.data))
+     || (v2Admin(resource.data.houseId) && resource.data.state=='pending'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','reviewedBy','reviewedAt'])
+      && request.resource.data.reviewedBy==request.auth.uid && request.resource.data.reviewedAt==request.time
+      && ( (request.resource.data.state=='approved'
+       && getAfter(v2Profile(uid)).data.houseId==resource.data.houseId
+       && getAfter(v2Profile(uid)).data.inviteCode==resource.data.inviteCode
+       && getAfter(v2House(resource.data.houseId)).data.members[uid]==resource.data.registeredName
+       && getAfter(v2Invite(resource.data.inviteCode)).data.state=='used')
+       || (request.resource.data.state=='declined' && getAfter(v2Invite(resource.data.inviteCode)).data.state=='revoked') ));
+   allow delete: if false;
   }
   match /blarneyV2Profiles/{uid} {
-   allow get: if v2Signed() && request.auth.uid == uid;
+   allow get: if v2Signed() && request.auth.uid==uid;
    allow list, update, delete: if false;
-   allow create: if v2Signed() && request.auth.uid == uid
+   allow create: if v2Signed()
      && v2Fields(request.resource.data,['houseId','registeredName','inviteCode','createdAt'])
-     && v2Str(request.resource.data.registeredName,2,80)
-     && request.resource.data.createdAt == request.time
-     && getAfter(v2House(request.resource.data.houseId)).data.members[uid] == request.resource.data.registeredName
-     && ( (request.resource.data.inviteCode == '' && getAfter(v2House(request.resource.data.houseId)).data.ownerUid == uid)
-       || v2CanRedeem(request.resource.data.inviteCode,request.resource.data.houseId,request.resource.data.registeredName) );
+     && v2Str(request.resource.data.registeredName,2,80) && request.resource.data.createdAt==request.time
+     && getAfter(v2House(request.resource.data.houseId)).data.members[uid]==request.resource.data.registeredName
+     && ( (owner() && request.auth.uid==uid && request.resource.data.inviteCode=='' && getAfter(v2House(request.resource.data.houseId)).data.ownerUid==uid)
+       || v2Admission(uid,request.resource.data.houseId,request.resource.data.registeredName,request.resource.data.inviteCode) );
   }
   match /blarneyV2Invites/{code} {
-   allow get: if v2Signed() && (resource.data.email == request.auth.token.email || v2Admin(resource.data.houseId));
-   allow list, delete: if false;
+   allow get: if v2Signed() && (resource.data.email==request.auth.token.email || v2Admin(resource.data.houseId));
+   allow list: if v2Admin(resource.data.houseId);
+   allow delete: if false;
    allow create: if v2Signed() && v2Admin(request.resource.data.houseId)
      && code.matches('^[a-f0-9]{48}$')
      && v2Fields(request.resource.data,['houseId','email','registeredName','state','createdAt','expiresAt'])
      && v2Str(request.resource.data.email,3,254) && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
      && v2Str(request.resource.data.registeredName,2,80)
-     && request.resource.data.state == 'open' && request.resource.data.createdAt == request.time
-     && request.resource.data.expiresAt > request.time && request.resource.data.expiresAt <= request.time + duration.value(7,'d');
-   allow update: if (v2Admin(resource.data.houseId) && resource.data.state == 'open'
-     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state == 'revoked')
-     || (v2Signed() && resource.data.state == 'open' && resource.data.email == request.auth.token.email && resource.data.expiresAt > request.time
-     && !exists(v2Profile(request.auth.uid))
-     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','usedBy','usedAt'])
-     && request.resource.data.state == 'used' && request.resource.data.usedBy == request.auth.uid && request.resource.data.usedAt == request.time
-     && getAfter(v2Profile(request.auth.uid)).data.houseId == resource.data.houseId
-     && getAfter(v2Profile(request.auth.uid)).data.inviteCode == code
-     && getAfter(v2House(resource.data.houseId)).data.members[request.auth.uid] == resource.data.registeredName);
+     && request.resource.data.state=='open' && request.resource.data.createdAt==request.time
+     && request.resource.data.expiresAt>request.time && request.resource.data.expiresAt<=request.time+duration.value(7,'d');
+   allow update: if (v2Admin(resource.data.houseId) && resource.data.state=='open'
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state=='revoked')
+     || (v2Signed() && resource.data.state=='open' && resource.data.email==request.auth.token.email && resource.data.expiresAt>request.time
+      && !exists(v2Profile(request.auth.uid))
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','claimedBy','claimedAt'])
+      && request.resource.data.state=='claimed' && request.resource.data.claimedBy==request.auth.uid && request.resource.data.claimedAt==request.time
+      && getAfter(v2Join(request.auth.uid)).data.inviteCode==code && getAfter(v2Join(request.auth.uid)).data.state=='pending'
+      && getAfter(v2Join(request.auth.uid)).data.createdAt==request.time)
+     || (v2Admin(resource.data.houseId) && resource.data.state=='claimed'
+      && get(v2Join(resource.data.claimedBy)).data.state=='pending' && get(v2Join(resource.data.claimedBy)).data.inviteCode==code
+      && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','usedBy','usedAt'])
+       && request.resource.data.state=='used' && request.resource.data.usedBy==resource.data.claimedBy && request.resource.data.usedAt==request.time
+       && getAfter(v2Join(resource.data.claimedBy)).data.state=='approved')
+       || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state=='revoked'
+        && getAfter(v2Join(resource.data.claimedBy)).data.state=='declined')));
   }
   match /blarneyV2Houses/{houseId} {
    allow get: if v2Member(houseId);
    allow list, delete: if false;
    allow create: if owner() && v2Signed() && !exists(v2Profile(request.auth.uid))
     && v2Fields(request.resource.data,['name','tradition','template','reward','rules','ownerUid','members','createdAt'])
-    && v2Config(request.resource.data) && request.resource.data.ownerUid == request.auth.uid
-    && request.resource.data.members.keys().hasOnly([request.auth.uid]) && request.resource.data.members.keys().size() == 1
-    && v2Str(request.resource.data.members[request.auth.uid],2,80)
-    && request.resource.data.createdAt == request.time
-    && getAfter(v2Profile(request.auth.uid)).data.houseId == houseId
-    && getAfter(v2Profile(request.auth.uid)).data.registeredName == request.resource.data.members[request.auth.uid];
+    && v2Config(request.resource.data) && request.resource.data.ownerUid==request.auth.uid
+    && request.resource.data.members.keys().hasOnly([request.auth.uid]) && request.resource.data.members.keys().size()==1
+    && v2Str(request.resource.data.members[request.auth.uid],2,80) && request.resource.data.createdAt==request.time
+    && getAfter(v2Profile(request.auth.uid)).data.houseId==houseId
+    && getAfter(v2Profile(request.auth.uid)).data.registeredName==request.resource.data.members[request.auth.uid];
+   function v2AddApprovedMember() {
+    let uid=request.resource.data.lastAdmissionUid;
+    let p=getAfter(v2Profile(uid)).data;
+    return v2Admin(houseId) && uid is string && !(uid in resource.data.members) && !exists(v2Profile(uid))
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','lastAdmissionUid'])
+      && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
+      && request.resource.data.members.keys().size()==resource.data.members.keys().size()+1
+      && request.resource.data.members.keys().size()<=50
+      && p.houseId==houseId && p.registeredName==request.resource.data.members[uid]
+      && v2Admission(uid,houseId,p.registeredName,p.inviteCode);
+   }
    allow update: if (v2Admin(houseId) && v2Config(request.resource.data)
     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','tradition','template','reward','rules']))
-    || (v2Signed() && !exists(v2Profile(request.auth.uid)) && !(request.auth.uid in resource.data.members)
-      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
-      && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
-      && request.resource.data.members.keys().size() == resource.data.members.keys().size()+1
-      && request.resource.data.members.keys().size() <= 50
-      && getAfter(v2Profile(request.auth.uid)).data.houseId == houseId
-      && v2CanRedeem(getAfter(v2Profile(request.auth.uid)).data.inviteCode,houseId,request.resource.data.members[request.auth.uid]));
+    || v2AddApprovedMember();
    function v2GameName(id) { return {'american-darts':'American darts','english-darts':'English darts','irish-rings':'Irish rings','bankshot-shuffleboard':'Bankshot shuffleboard','pool':'Pool','foosball':'Foosball','table-tennis':'Table tennis','klask':'Klask','monopoly':'Monopoly','catan':'Catan','clue':'Clue','rummikub':'Rummikub','poker':'Poker','chess':'Chess','scrabble':'Scrabble','uno':'Uno','mahjong':'Mahjong','cribbage':'Cribbage','sequence':'Sequence','ticket-to-ride':'Ticket to Ride','trivia':'Trivia','backgammon':'Backgammon','dominoes':'Dominoes','clash-royale':'Clash Royale','fortnite':'Fortnite','fc-soccer':'EA Sports FC / FIFA','golden-tee':'Golden Tee','big-buck-hunter':'Big Buck Hunter','smash-bros':'Super Smash Bros.','mario-kart':'Mario Kart','rocket-league':'Rocket League','minecraft':'Minecraft','street-fighter':'Street Fighter','pac-man':'Pac-Man','pinball':'Pinball','tetris':'Tetris','basketball':'Basketball','volleyball':'Volleyball','soccer':'Soccer','pickleball':'Pickleball','tennis':'Tennis','cornhole':'Cornhole','bowling':'Bowling','golf':'Golf','mini-golf':'Mini golf','horseshoes':'Horseshoes','badminton':'Badminton','bass-fishing':'Bass fishing','fantasy-sports':'Fantasy sports'}.get(id,''); }
    function v2Activity(d) {
     let people=d.participantUids.toSet();
