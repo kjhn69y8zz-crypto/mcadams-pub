@@ -1,6 +1,7 @@
 // Merge candidate for an invitation-only House of McAdams pilot.
 // This script writes a candidate file, never deploys it.
 import {readFile,writeFile} from 'node:fs/promises';
+import {admissionRules} from './admission-rules.mjs';
 export function mergePilotRules(legacy,staged){
  const prefix=' match /databases/{database}/documents {';
  const start=staged.indexOf(prefix);
@@ -20,12 +21,13 @@ export function mergePilotRules(legacy,staged){
  if(inner.split(signed).length!==2)throw Error('Expected exactly one V2 sign-in guard.');
  const insertion=prefixNote+inner.replace(signed,'function v2Signed() { return owner() || (request.auth != null && request.auth.token.email_verified == true); }')+'\n';
  if(legacy.includes('blarneyV2Houses')){
+   if(legacy.includes('function v2Join(uid)'))return admissionRules(legacy);
    const before=legacy.slice(0,end);
-   if(before.endsWith(insertion))return legacy;
+   if(before.endsWith(insertion))return admissionRules(legacy);
    if(!before.endsWith(previous))throw Error('V2 rules differ from the tested pilot block; inspect before merging.');
-   return before.slice(0,-previous.length)+insertion+legacy.slice(end);
+   return admissionRules(before.slice(0,-previous.length)+insertion+legacy.slice(end));
  }
- return legacy.slice(0,end)+insertion+legacy.slice(end);
+ return admissionRules(legacy.slice(0,end)+insertion+legacy.slice(end));
 }
 if(process.argv[1]&&process.argv[1].endsWith('merge-pilot-rules.mjs')){
  const [legacy,staged]=await Promise.all([readFile(new URL('../../firestore.rules',import.meta.url),'utf8'),readFile(new URL('./firestore.rules',import.meta.url),'utf8')]);
