@@ -1,0 +1,652 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() {
+      return request.auth != null && request.auth.uid == 'C7NQ7PWplzZk0VztDwwQjx33Thr2';
+    }
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function memberPath(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+    function invitePath(code) {
+      return /databases/$(database)/documents/invitations/$(code);
+    }
+    function openBook() {
+      return get(/databases/$(database)/documents/club/settings).data.bookOpen == true;
+    }
+    function openSignup() {
+      let s = get(/databases/$(database)/documents/club/settings).data;
+      return s.bookOpen == true && s.get('openSignupUntil', timestamp.date(1970, 1, 1)) > request.time;
+    }
+    function validInvite(code) {
+      let i = get(invitePath(code)).data;
+      return verified() && openBook() && i.email == request.auth.token.email
+        && i.state == 'open' && i.expiresAt > request.time;
+    }
+    function activeMember() {
+      return verified() && get(memberPath(request.auth.uid)).data.status == 'active'
+        && get(memberPath(request.auth.uid)).data.email == request.auth.token.email;
+    }
+    // Keep existing menu integrations operating until their private-data migration.
+    match /menu/{section} {
+      allow get: if section in ['wine', 'whiskey', 'beer', 'games'];
+      allow create, update: if owner() && section in ['wine', 'whiskey', 'beer', 'games']
+        && request.resource.data.keys().hasOnly(['items', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['items', 'updatedAt'])
+        && request.resource.data.items is list
+        && request.resource.data.items.size() <= 500
+        && request.resource.data.updatedAt is timestamp;
+    }
+    // Preserve prior signatures for owner review. They no longer confer access.
+    match /bookSignatures/{signatureId} {
+      allow read: if owner();
+    }
+    match /club/settings {
+      allow get: if owner() || verified();
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['bookOpen','updatedAt','openSignupUntil'])
+        && request.resource.data.keys().hasAll(['bookOpen','updatedAt'])
+        && request.resource.data.bookOpen is bool
+        && request.resource.data.updatedAt == request.time
+        && (!('openSignupUntil' in request.resource.data)
+          || (request.resource.data.bookOpen == true
+            && request.resource.data.openSignupUntil is timestamp
+            && request.resource.data.openSignupUntil > request.time
+            && request.resource.data.openSignupUntil <= request.time + duration.value(7,'d')));
+    }
+    match /invitations/{code} {
+      allow get: if owner() || (verified() && resource.data.email == request.auth.token.email);
+      allow list: if owner();
+      allow create: if owner()
+        && code.matches('^[a-f0-9]{48}$')
+        && request.resource.data.keys().hasOnly(['email','state','createdAt','expiresAt'])
+        && request.resource.data.keys().hasAll(['email','state','createdAt','expiresAt'])
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.state == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(31,'d');
+      allow update: if (owner() && resource.data.state == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+        && request.resource.data.state == 'revoked')
+        || (validInvite(code) && !exists(memberPath(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','usedBy','usedAt'])
+        && request.resource.data.state == 'used'
+        && request.resource.data.usedBy == request.auth.uid
+        && request.resource.data.usedAt == request.time
+        && getAfter(memberPath(request.auth.uid)).data.inviteCode == code
+        && getAfter(memberPath(request.auth.uid)).data.status == 'active');
+    }
+    match /membershipRequests/{id} {
+      allow read: if owner();
+      allow create: if openBook() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','email','emailOptIn','accepted','status','createdAt'])
+        && request.resource.data.keys().hasAll(['name','email','emailOptIn','accepted','status','createdAt'])
+        && bounded(request.resource.data.name,2,80)
+        && bounded(request.resource.data.email,3,254)
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && request.resource.data.emailOptIn is bool
+        && request.resource.data.accepted == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined']
+        && request.resource.data.reviewedAt == request.time;
+    }
+    // Public names-only houses; applications remain private and require Duke review.
+    match /houses/{id} {
+      allow read: if true;
+      allow create, update: if owner() && id.matches('^[a-f0-9]{64}$')
+        && request.resource.data.keys().hasOnly(['name','memberUids','traditions'])
+        && request.resource.data.keys().hasAll(['name','memberUids'])
+        && bounded(request.resource.data.name,3,80)
+        && request.resource.data.name.matches('^[^@]+$')
+        && bounded(request.resource.data.get('traditions',''),0,2000)
+        && request.resource.data.get('traditions','').matches('^[^@]*$')
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() <= 100
+        && request.resource.data.memberUids.toSet().size() == request.resource.data.memberUids.size();
+    }
+    match /houseRequests/{id} {
+      allow read: if owner();
+      allow create: if id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['authorUid','action','name','houseId','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','action','name','houseId','consent','status','createdAt'])
+        && bounded(request.resource.data.authorUid,1,128)
+        && exists(rosterPath(request.resource.data.authorUid))
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.action == 'create'
+              && bounded(request.resource.data.name,3,80)
+              && request.resource.data.name.matches('^[^@]+$')
+              && request.resource.data.houseId == '')
+            || (request.resource.data.action in ['join','leave']
+              && request.resource.data.name == ''
+              && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+              && exists(/databases/$(database)/documents/houses/$(request.resource.data.houseId))));
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined']
+        && request.resource.data.reviewedAt == request.time;
+    }
+    match /houseTraditionRequests/{id} {
+      allow read: if owner();
+      allow create: if id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['houseId','authorUid','traditions','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['houseId','authorUid','traditions','consent','status','createdAt'])
+        && bounded(request.resource.data.authorUid,1,128)
+        && exists(rosterPath(request.resource.data.authorUid))
+        && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.authorUid in get(housePath(request.resource.data.houseId)).data.memberUids
+        && bounded(request.resource.data.traditions,0,2000)
+        && request.resource.data.traditions.matches('^[^@]*$')
+        && request.resource.data.consent == true && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined'] && request.resource.data.reviewedAt == request.time;
+    }
+    match /houseStandings/{id} {
+      allow read: if true;
+      allow create, update: if owner()
+        && request.resource.data.keys().hasOnly(['houseId','season','summary','cup','divisions','groups','publishedAt','scoringVersion'])
+        && request.resource.data.keys().hasAll(['houseId','season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.get('scoringVersion',1) in [1,2]
+        && (request.resource.data.get('scoringVersion',1) == 2 || resource == null || resource.data.get('scoringVersion',1) == 1)
+        && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+        && exists(/databases/$(database)/documents/houses/$(request.resource.data.houseId))
+        && id.matches('^[a-f0-9]{64}_[0-9]{4}$')
+        && request.resource.data.season is int
+        && request.resource.data.summary is map
+        && request.resource.data.cup is list && request.resource.data.cup.size() <= 500
+        && request.resource.data.divisions is list && request.resource.data.divisions.size() <= 100
+        && request.resource.data.groups is list && request.resource.data.groups.size() <= 500
+        && request.resource.data.publishedAt == request.time;
+    }
+    // Family participant profiles are separate from the Book. Only an alias is public.
+    function participantPath(id) { return /databases/$(database)/documents/participantRoster/$(id); }
+    function familyPath(id) { return /databases/$(database)/documents/familyParticipants/$(id); }
+    function housePath(id) { return /databases/$(database)/documents/houses/$(id); }
+    function familyRequestPath(id) { return /databases/$(database)/documents/familyParticipantRequests/$(id); }
+    match /familyParticipantRequests/{id} {
+      allow read: if owner();
+      allow create: if id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['authorUid','houseId','action','name','participantUid','consent','status','createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid','houseId','action','name','participantUid','consent','status','createdAt'])
+        && bounded(request.resource.data.authorUid,1,128) && exists(rosterPath(request.resource.data.authorUid))
+        && request.resource.data.houseId.matches('^[a-f0-9]{64}$')
+        && request.resource.data.authorUid in get(housePath(request.resource.data.houseId)).data.memberUids
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time
+        && ((request.resource.data.action == 'add'
+              && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+              && request.resource.data.participantUid == '')
+            || (request.resource.data.action == 'withdraw' && request.resource.data.name == ''
+              && request.resource.data.participantUid.matches('^[A-Za-z0-9]{20}$')
+              && request.resource.data.participantUid in get(housePath(request.resource.data.houseId)).data.memberUids
+              && exists(participantPath(request.resource.data.participantUid))));
+      allow update: if owner() && resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt'])
+        && request.resource.data.status in ['approved','declined'] && request.resource.data.reviewedAt == request.time;
+    }
+    match /familyParticipants/{id} {
+      allow read: if owner();
+      allow create: if owner() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','parentUid','houseId','status','createdAt'])
+        && request.resource.data.keys().hasAll(['name','parentUid','houseId','status','createdAt'])
+        && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+        && request.resource.data.status == 'active' && request.resource.data.createdAt == request.time
+        && getAfter(familyRequestPath(id)).data.status == 'approved'
+        && getAfter(familyRequestPath(id)).data.action == 'add'
+        && getAfter(familyRequestPath(id)).data.authorUid == request.resource.data.parentUid
+        && getAfter(familyRequestPath(id)).data.houseId == request.resource.data.houseId
+        && getAfter(familyRequestPath(id)).data.name == request.resource.data.name;
+      allow update: if owner() && resource.data.status == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','withdrawnAt'])
+        && request.resource.data.status == 'withdrawn' && request.resource.data.withdrawnAt == request.time;
+    }
+    match /participantRoster/{id} {
+      allow read: if true;
+      allow create, update: if owner() && id.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name']) && request.resource.data.keys().hasAll(['name'])
+        && bounded(request.resource.data.name,2,40) && request.resource.data.name.matches('^[^@]+$')
+        && getAfter(familyPath(id)).data.status == 'active'
+        && getAfter(familyPath(id)).data.name == request.resource.data.name;
+      allow delete: if owner() && getAfter(familyPath(id)).data.status == 'withdrawn';
+    }
+    match /publicStandings/{season} {
+      allow read: if true;
+      allow create, update: if owner()
+        && season.matches('^[0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['season','summary','cup','divisions','groups','publishedAt','scoringVersion'])
+        && request.resource.data.keys().hasAll(['season','summary','cup','divisions','groups','publishedAt'])
+        && request.resource.data.get('scoringVersion',1) in [1,2]
+        && (request.resource.data.get('scoringVersion',1) == 2 || resource == null || resource.data.get('scoringVersion',1) == 1)
+        && request.resource.data.season is int
+        && request.resource.data.summary is map
+        && request.resource.data.cup is list && request.resource.data.cup.size() <= 500
+        && request.resource.data.divisions is list && request.resource.data.divisions.size() <= 100
+        && request.resource.data.groups is list && request.resource.data.groups.size() <= 500
+        && request.resource.data.publishedAt == request.time;
+      allow delete: if owner();
+    }
+    match /members/{uid} {
+      allow get: if owner() || (verified() && uid == request.auth.uid);
+      allow list: if owner();
+      allow create: if verified() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned'])
+        && request.resource.data.keys().hasAll(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'active' && request.resource.data.accepted == true
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.physicalSigned == false
+        && request.resource.data.inviteCode is string
+        && ((request.resource.data.inviteCode == 'christmas-open' && openSignup())
+          || (request.resource.data.inviteCode.matches('^[a-f0-9]{48}$')
+            && validInvite(request.resource.data.inviteCode)
+            && getAfter(invitePath(request.resource.data.inviteCode)).data.state == 'used'
+            && getAfter(invitePath(request.resource.data.inviteCode)).data.usedBy == uid));
+      allow create: if owner() && uid.matches('^[A-Za-z0-9]{20}$')
+        && request.resource.data.keys().hasOnly(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned','emailOptIn'])
+        && request.resource.data.keys().hasAll(['name','email','status','accepted','joinedAt','inviteCode','physicalSigned','emailOptIn'])
+        && bounded(request.resource.data.name,2,80) && bounded(request.resource.data.email,3,254)
+        && request.resource.data.emailOptIn is bool
+        && request.resource.data.status == 'active' && request.resource.data.accepted == true
+        && request.resource.data.joinedAt == request.time
+        && request.resource.data.inviteCode == 'duke-approved' && request.resource.data.physicalSigned == false
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.status == 'approved'
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.name == request.resource.data.name
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.email == request.resource.data.email
+        && getAfter(/databases/$(database)/documents/membershipRequests/$(uid)).data.emailOptIn == request.resource.data.emailOptIn;
+      // Owner may record ceremonies or suspend access. Permanent expulsion
+      // requires a future Council voting workflow, not a unilateral delete.
+      allow update: if owner() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']) && bounded(request.resource.data.name,2,80))
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['physicalSigned','physicalSignedAt'])
+          && request.resource.data.physicalSigned == true
+          && request.resource.data.physicalSignedAt == request.time)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','statusChangedAt'])
+          && request.resource.data.status in ['active','suspended']
+          && request.resource.data.statusChangedAt == request.time));
+    }
+    // Private submissions; public stories are a separate, explicitly approved copy.
+    function clubSubmitter() { return owner() || activeMember(); }
+    function rosterPath(uid) { return /databases/$(database)/documents/ledgerRoster/$(uid); }
+    function rosterName(uid) { return get(rosterPath(uid)).data.name; }
+    function publicReporter(d) {
+      return d.get('unverifiedReport',false) == true && bounded(d.authorUid,1,128)
+        && exists(rosterPath(d.authorUid));
+    }
+    function validByline(byline) {
+      return byline == 'Anonymous member' || (owner() && byline == 'The Duke of Blarney')
+        || (!owner() && byline == get(memberPath(request.auth.uid)).data.name);
+    }
+    function talePath(id) { return /databases/$(database)/documents/taleSubmissions/$(id); }
+    function publishedPath(id) { return /databases/$(database)/documents/talesPublished/$(id); }
+    function bounded(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    match /taleSubmissions/{id} {
+      allow read: if owner();
+      allow create: if (clubSubmitter() || publicReporter(request.resource.data))
+        && request.resource.data.keys().hasOnly(['authorUid','byline','title','story','category','context','consent','status','createdAt','unverifiedReport'])
+        && request.resource.data.keys().hasAll(['authorUid','byline','title','story','category','context','consent','status','createdAt'])
+        && (publicReporter(request.resource.data) || (clubSubmitter() && request.resource.data.authorUid == request.auth.uid))
+        && (publicReporter(request.resource.data) ? (request.resource.data.byline == rosterName(request.resource.data.authorUid) || request.resource.data.byline == 'Anonymous member') : validByline(request.resource.data.byline))
+        && bounded(request.resource.data.title, 3, 120)
+        && bounded(request.resource.data.story, 10, 6000)
+        && bounded(request.resource.data.context, 0, 500)
+        && request.resource.data.category in ['Tall tale','Hilarious story','Either']
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','response'])
+        && request.resource.data.reviewedAt == request.time
+        && bounded(request.resource.data.response, 0, 1000)
+        && (
+          (resource.data.status == 'pending' && request.resource.data.status == 'approved'
+            && existsAfter(publishedPath(id)))
+          || (resource.data.status == 'pending' && request.resource.data.status in ['declined','revision requested']
+            && !existsAfter(publishedPath(id)))
+          || (resource.data.status == 'approved' && request.resource.data.status == 'withdrawn'
+            && !existsAfter(publishedPath(id)))
+        );
+    }
+    match /talesPublished/{id} {
+      allow read: if true;
+      allow create: if owner()
+        && getAfter(talePath(id)).data.status == 'approved'
+        && getAfter(talePath(id)).data.consent == true
+        && getAfter(talePath(id)).data.reviewedAt == request.time
+        && request.resource.data.keys().hasOnly(['byline','title','story','category','publishedAt'])
+        && request.resource.data.keys().hasAll(['byline','title','story','category','publishedAt'])
+        && request.resource.data.byline == getAfter(talePath(id)).data.byline
+        && request.resource.data.title == getAfter(talePath(id)).data.title
+        && request.resource.data.story == getAfter(talePath(id)).data.story
+        && request.resource.data.category == getAfter(talePath(id)).data.category
+        && request.resource.data.publishedAt == request.time;
+      allow delete: if owner()
+        && getAfter(talePath(id)).data.status == 'withdrawn'
+        && getAfter(talePath(id)).data.reviewedAt == request.time;
+    }
+    match /dukePetitions/{id} {
+      allow read: if owner();
+      allow create: if (clubSubmitter() || publicReporter(request.resource.data))
+        && request.resource.data.keys().hasOnly(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt','unverifiedReport'])
+        && request.resource.data.keys().hasAll(['authorUid','authorName','type','title','details','reference','proposed','status','createdAt'])
+        && (publicReporter(request.resource.data) || (clubSubmitter() && request.resource.data.authorUid == request.auth.uid))
+        && (publicReporter(request.resource.data) ? (request.resource.data.authorName == rosterName(request.resource.data.authorUid)) : validByline(request.resource.data.authorName)) && request.resource.data.authorName != 'Anonymous member'
+        && request.resource.data.type in ['Rule review','Score or result review','Anomaly / suspected loophole','Fairness or conduct concern','Other']
+        && bounded(request.resource.data.title, 3, 120)
+        && bounded(request.resource.data.details, 10, 6000)
+        && bounded(request.resource.data.reference, 0, 500)
+        && bounded(request.resource.data.proposed, 0, 1500)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','response'])
+        && request.resource.data.status in ['in review','resolved','declined']
+        && request.resource.data.reviewedAt == request.time
+        && bounded(request.resource.data.response, 0, 1000);
+    }
+    // Names-only public directory. No emails or private membership fields.
+    match /ledgerRoster/{uid} {
+      allow read: if true;
+      allow create, update: if clubSubmitter()
+        && request.resource.data.keys().hasOnly(['name'])
+        && request.resource.data.keys().hasAll(['name'])
+        && bounded(request.resource.data.name, 2, 80)
+        && ((uid == request.auth.uid && activeMember()
+           && request.resource.data.name == getAfter(memberPath(uid)).data.name)
+          || (owner() && (
+            (uid == request.auth.uid && request.resource.data.name == 'Ignatius McAdams IV')
+            || (getAfter(memberPath(uid)).data.status == 'active'
+                && getAfter(memberPath(uid)).data.accepted == true
+                && request.resource.data.name == getAfter(memberPath(uid)).data.name))));
+      allow delete: if owner();
+    }
+
+    // The living Book is a separate, minimal projection of signed memberships.
+    // It never contains email addresses, invitation tokens, or account status.
+    match /bookRegister/{uid} {
+      allow read: if true;
+      allow create, update: if (owner() || (activeMember() && uid == request.auth.uid))
+        && request.resource.data.keys().hasOnly(['name','joinedAt'])
+        && request.resource.data.keys().hasAll(['name','joinedAt'])
+        && bounded(request.resource.data.name, 2, 80)
+        && request.resource.data.joinedAt is timestamp
+        && getAfter(memberPath(uid)).data.accepted == true
+        && request.resource.data.name == getAfter(memberPath(uid)).data.name
+        && request.resource.data.joinedAt == getAfter(memberPath(uid)).data.joinedAt;
+    }
+    // An honor is a ceremonial entry, not a modification of the competitive ledger.
+    match /bookHonors/{id} {
+      allow read: if true;
+      allow create: if owner()
+        && request.resource.data.keys().hasOnly(['season','award','recipient','recordedAt'])
+        && request.resource.data.keys().hasAll(['season','award','recipient','recordedAt'])
+        && request.resource.data.season is int
+        && request.resource.data.season >= 2027 && request.resource.data.season <= 2200
+        && bounded(request.resource.data.award, 2, 100)
+        && bounded(request.resource.data.recipient, 2, 160)
+        && request.resource.data.recordedAt == request.time;
+    }
+    // Only each signed member (and the Duke for his own preference) can read or change their opt-in.
+    match /ledgerPreferences/{uid} {
+      allow read: if clubSubmitter() && uid == request.auth.uid;
+      allow create, update: if clubSubmitter() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['emailOptIn','updatedAt'])
+        && request.resource.data.keys().hasAll(['emailOptIn','updatedAt'])
+        && request.resource.data.emailOptIn is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /ledgerEntries/{id} {
+      function timedActivity(d) { return d.type in ['fitness','adventure']; }
+      function validEntry(d) {
+        return d.keys().hasOnly(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt','minutes','familyCompanion','unverifiedReport','representedUid'])
+          && d.keys().hasAll(['type','title','variant','date','time','round','classification','score','outsiders','notes','participantUids','participantNames','places','organizers','hosts','authorUid','status','createdAt'])
+          && d.type in ['game','social','fitness','adventure']
+          && (!('familyCompanion' in d) || (d.familyCompanion is bool && d.type in ['social','fitness','adventure']))
+          && bounded(d.title,1,100) && bounded(d.variant,0,80)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.time is string && d.time.matches('^[0-9]{2}:[0-9]{2}$')
+          && bounded(d.round,0,80) && bounded(d.score,0,160)
+          && bounded(d.outsiders,0,300) && bounded(d.notes,0,600)
+          && d.participantUids is list && d.participantUids.size() >= 1 && d.participantUids.size() <= 32
+          && d.participantUids.toSet().size() == d.participantUids.size()
+          && d.participantNames is list && d.participantNames.size() == d.participantUids.size()
+          && d.places is map && d.organizers is list && d.hosts is list
+          && d.organizers.hasOnly(d.participantUids) && d.hosts.hasOnly(d.participantUids)
+          && (timedActivity(d) ? (d.minutes is int && d.minutes >= 1 && d.minutes <= 1440
+                  && d.places.size() == 0 && d.organizers.size() == 0 && d.hosts.size() == 0
+                  && d.classification == 'official' && d.variant == '' && d.score == '' && d.outsiders == '')
+                : !('minutes' in d) && (d.type == 'social' ? ((d.participantUids.size() >= 2 || d.get('familyCompanion', false) == true) && d.places.size() == 0
+                  && d.classification == 'official' && d.variant == '' && d.score == '' && d.outsiders == '')
+                : (d.classification in ['official','friendly','pending']
+                  && (d.participantUids.size() >= 2 || (d.classification == 'pending' && d.outsiders.size() > 0))
+                  && d.organizers.size() == 0 && d.hosts.size() == 0
+                  && d.places.keys().hasAll(d.participantUids) && d.places.keys().hasOnly(d.participantUids))))
+          && ((publicReporter(d) && ((!('representedUid' in d) && d.authorUid in d.participantUids)
+                || (bounded(d.get('representedUid',''),1,128) && d.representedUid in d.participantUids && exists(participantPath(d.representedUid)))))
+              || (clubSubmitter() && !('representedUid' in d) && d.get('unverifiedReport',false) == false && d.authorUid == request.auth.uid && (owner() || request.auth.uid in d.participantUids)))
+          && d.status == 'submitted' && d.createdAt == request.time;
+      }
+      // Raw Ledger entries are Duke-only; guests read aggregate publicStandings.
+      allow get, list: if owner();
+      // Create-only for reporters. Existing records cannot be overwritten by a second report.
+      allow create: if id.matches('^[a-f0-9]{64}$') && validEntry(request.resource.data);
+      allow update: if owner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','ruling','reviewedAt'])
+        && request.resource.data.status in ['approved','history only','declined','duplicate']
+        && bounded(request.resource.data.ruling,0,500)
+        && request.resource.data.reviewedAt == request.time;
+    }
+    match /memberContent/{id} {
+      allow read: if owner() || activeMember() || (id == 'bookOrder' && resource.data.keys().hasOnly(['priorityNames']));
+      allow write: if owner();
+    }
+    // Invitation-only McAdams pilot; only the established Duke may create a house.
+
+  function v2Signed() { return request.auth != null && request.auth.token.email is string; }
+  function v2Profile(uid) { return /databases/$(database)/documents/blarneyV2Profiles/$(uid); }
+  function v2House(h) { return /databases/$(database)/documents/blarneyV2Houses/$(h); }
+  function v2Invite(c) { return /databases/$(database)/documents/blarneyV2Invites/$(c); }
+  function v2Join(uid) { return /databases/$(database)/documents/blarneyV2JoinRequests/$(uid); }
+  function v2Member(h) { return v2Signed() && request.auth.uid in get(v2House(h)).data.members; }
+  function v2Admin(h) { return v2Member(h) && get(v2House(h)).data.ownerUid == request.auth.uid; }
+  function v2Str(x,n,m) { return x is string && x.size() >= n && x.size() <= m; }
+  function v2Fields(d,fields) { return d.keys().hasAll(fields) && d.keys().hasOnly(fields); }
+  function v2Config(d) {
+   return v2Str(d.name,3,80) && v2Str(d.tradition,0,500) && v2Str(d.reward,0,100)
+     && d.template in ['together','league','adventure','legacy','custom']
+     && v2Fields(d.rules,['cap','group','active']) && d.rules.cap is int && d.rules.cap >= 1 && d.rules.cap <= 50
+     && d.rules.group is int && d.rules.group >= 1 && d.rules.group <= 5 && d.rules.active is int && d.rules.active >= 0 && d.rules.active <= 5;
+  }
+  // Claiming a private invitation does not add the applicant to the house.
+  function v2NewJoin(uid,d) {
+   let i = get(v2Invite(d.inviteCode)).data;
+   let a = getAfter(v2Invite(d.inviteCode)).data;
+   return v2Signed() && uid == request.auth.uid && !exists(v2Profile(uid))
+     && v2Fields(d,['houseId','registeredName','email','inviteCode','state','createdAt'])
+     && d.inviteCode.matches('^[a-f0-9]{48}$') && d.state == 'pending' && d.createdAt == request.time
+     && i.state == 'open' && i.expiresAt > request.time && i.houseId == d.houseId
+     && i.email == request.auth.token.email && d.email == i.email && d.registeredName == i.registeredName
+     && a.state == 'claimed' && a.claimedBy == uid && a.claimedAt == request.time;
+  }
+  function v2Admission(uid,h,n,c) {
+   let j=get(v2Join(uid)).data;
+   let a=getAfter(v2Join(uid)).data;
+   let i=getAfter(v2Invite(c)).data;
+   return v2Admin(h) && j.state=='pending' && j.houseId==h && j.registeredName==n && j.inviteCode==c
+     && a.state=='approved' && a.reviewedBy==request.auth.uid && a.reviewedAt==request.time
+     && i.state=='used' && i.usedBy==uid && i.usedAt==request.time;
+  }
+  match /blarneyV2JoinRequests/{uid} {
+   allow get: if v2Signed() && (uid==request.auth.uid || v2Admin(resource.data.houseId));
+   allow list: if v2Admin(resource.data.houseId);
+   allow create: if v2NewJoin(uid,request.resource.data);
+   allow update: if (resource.data.state=='declined' && v2NewJoin(uid,request.resource.data))
+     || (v2Admin(resource.data.houseId) && resource.data.state=='pending'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','reviewedBy','reviewedAt'])
+      && request.resource.data.reviewedBy==request.auth.uid && request.resource.data.reviewedAt==request.time
+      && ( (request.resource.data.state=='approved'
+       && getAfter(v2Profile(uid)).data.houseId==resource.data.houseId
+       && getAfter(v2Profile(uid)).data.inviteCode==resource.data.inviteCode
+       && getAfter(v2House(resource.data.houseId)).data.members[uid]==resource.data.registeredName
+       && getAfter(v2Invite(resource.data.inviteCode)).data.state=='used')
+       || (request.resource.data.state=='declined' && getAfter(v2Invite(resource.data.inviteCode)).data.state=='revoked') ));
+   allow delete: if false;
+  }
+  match /blarneyV2Profiles/{uid} {
+   allow get: if v2Signed() && request.auth.uid==uid;
+   allow list, update, delete: if false;
+   allow create: if v2Signed()
+     && v2Fields(request.resource.data,['houseId','registeredName','inviteCode','createdAt'])
+     && v2Str(request.resource.data.registeredName,2,80) && request.resource.data.createdAt==request.time
+     && getAfter(v2House(request.resource.data.houseId)).data.members[uid]==request.resource.data.registeredName
+     && ( (owner() && request.auth.uid==uid && request.resource.data.inviteCode=='' && getAfter(v2House(request.resource.data.houseId)).data.ownerUid==uid)
+       || v2Admission(uid,request.resource.data.houseId,request.resource.data.registeredName,request.resource.data.inviteCode) );
+  }
+  match /blarneyV2Invites/{code} {
+   allow get: if v2Signed() && (resource.data.email==request.auth.token.email || v2Admin(resource.data.houseId));
+   allow list: if v2Admin(resource.data.houseId);
+   allow delete: if false;
+   allow create: if v2Signed() && v2Admin(request.resource.data.houseId)
+     && code.matches('^[a-f0-9]{48}$')
+     && v2Fields(request.resource.data,['houseId','email','registeredName','state','createdAt','expiresAt'])
+     && v2Str(request.resource.data.email,3,254) && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+     && v2Str(request.resource.data.registeredName,2,80)
+     && request.resource.data.state=='open' && request.resource.data.createdAt==request.time
+     && request.resource.data.expiresAt>request.time && request.resource.data.expiresAt<=request.time+duration.value(7,'d');
+   allow update: if (v2Admin(resource.data.houseId) && resource.data.state=='open'
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state=='revoked')
+     || (v2Signed() && resource.data.state=='open' && resource.data.email==request.auth.token.email && resource.data.expiresAt>request.time
+      && !exists(v2Profile(request.auth.uid))
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','claimedBy','claimedAt'])
+      && request.resource.data.state=='claimed' && request.resource.data.claimedBy==request.auth.uid && request.resource.data.claimedAt==request.time
+      && getAfter(v2Join(request.auth.uid)).data.inviteCode==code && getAfter(v2Join(request.auth.uid)).data.state=='pending'
+      && getAfter(v2Join(request.auth.uid)).data.createdAt==request.time)
+     || (v2Admin(resource.data.houseId) && resource.data.state=='claimed'
+      && get(v2Join(resource.data.claimedBy)).data.state=='pending' && get(v2Join(resource.data.claimedBy)).data.inviteCode==code
+      && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','usedBy','usedAt'])
+       && request.resource.data.state=='used' && request.resource.data.usedBy==resource.data.claimedBy && request.resource.data.usedAt==request.time
+       && getAfter(v2Join(resource.data.claimedBy)).data.state=='approved')
+       || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state']) && request.resource.data.state=='revoked'
+        && getAfter(v2Join(resource.data.claimedBy)).data.state=='declined')));
+  }
+  match /blarneyV2Houses/{houseId} {
+   allow get: if v2Member(houseId);
+   allow list, delete: if false;
+   allow create: if owner() && v2Signed() && !exists(v2Profile(request.auth.uid))
+    && v2Fields(request.resource.data,['name','tradition','template','reward','rules','ownerUid','members','createdAt'])
+    && v2Config(request.resource.data) && request.resource.data.ownerUid==request.auth.uid
+    && request.resource.data.members.keys().hasOnly([request.auth.uid]) && request.resource.data.members.keys().size()==1
+    && v2Str(request.resource.data.members[request.auth.uid],2,80) && request.resource.data.createdAt==request.time
+    && getAfter(v2Profile(request.auth.uid)).data.houseId==houseId
+    && getAfter(v2Profile(request.auth.uid)).data.registeredName==request.resource.data.members[request.auth.uid];
+   function v2AddApprovedMember() {
+    let uid=request.resource.data.lastAdmissionUid;
+    let p=getAfter(v2Profile(uid)).data;
+    return v2Admin(houseId) && uid is string && !(uid in resource.data.members) && !exists(v2Profile(uid))
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members','lastAdmissionUid'])
+      && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
+      && request.resource.data.members.keys().size()==resource.data.members.keys().size()+1
+      && request.resource.data.members.keys().size()<=50
+      && p.houseId==houseId && p.registeredName==request.resource.data.members[uid]
+      && v2Admission(uid,houseId,p.registeredName,p.inviteCode);
+   }
+   allow update: if (v2Admin(houseId) && v2Config(request.resource.data)
+    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','tradition','template','reward','rules']))
+    || v2AddApprovedMember();
+   function v2GameName(id) { return {'american-darts':'American darts','english-darts':'English darts','irish-rings':'Irish rings','bankshot-shuffleboard':'Bankshot shuffleboard','pool':'Pool','foosball':'Foosball','table-tennis':'Table tennis','klask':'Klask','monopoly':'Monopoly','catan':'Catan','clue':'Clue','rummikub':'Rummikub','poker':'Poker','chess':'Chess','scrabble':'Scrabble','uno':'Uno','mahjong':'Mahjong','cribbage':'Cribbage','sequence':'Sequence','ticket-to-ride':'Ticket to Ride','trivia':'Trivia','backgammon':'Backgammon','dominoes':'Dominoes','clash-royale':'Clash Royale','fortnite':'Fortnite','fc-soccer':'EA Sports FC / FIFA','golden-tee':'Golden Tee','big-buck-hunter':'Big Buck Hunter','smash-bros':'Super Smash Bros.','mario-kart':'Mario Kart','rocket-league':'Rocket League','minecraft':'Minecraft','street-fighter':'Street Fighter','pac-man':'Pac-Man','pinball':'Pinball','tetris':'Tetris','basketball':'Basketball','volleyball':'Volleyball','soccer':'Soccer','pickleball':'Pickleball','tennis':'Tennis','cornhole':'Cornhole','bowling':'Bowling','golf':'Golf','mini-golf':'Mini golf','horseshoes':'Horseshoes','badminton':'Badminton','bass-fishing':'Bass fishing','fantasy-sports':'Fantasy sports'}.get(id,''); }
+   function v2Activity(d) {
+    let people=d.participantUids.toSet();
+    let winners=d.winnerUids.toSet();
+    return v2Fields(d,['authorUid','type','title','gameId','activityDate','minutes','participantUids','winnerUids','result','companion','intentional','status','submittedAt','initiativeId','contribution','contributionNotes'])
+      && d.authorUid == request.auth.uid && d.status == 'pending' && d.submittedAt == request.time && d.intentional == true
+      && d.type in ['game','social','outdoors','fitness','project'] && v2Str(d.title,1,100)
+      && d.activityDate is string && d.activityDate.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+      && d.minutes is int && d.minutes >= 1 && d.minutes <= 1440
+      && d.participantUids is list && d.participantUids.size() >= 1 && d.participantUids.size() <= 50
+      && people.size() == d.participantUids.size() && people.hasOnly(get(v2House(houseId)).data.members.keys())
+      && d.winnerUids is list && winners.size() == d.winnerUids.size() && winners.hasOnly(people)
+      && d.companion is bool && d.contribution is bool && v2Str(d.contributionNotes,0,300)
+      && v2Str(d.initiativeId,0,80)
+      && (d.initiativeId == '' || (
+         get(/databases/$(database)/documents/blarneyV2Houses/$(houseId)/challenges/$(d.initiativeId)).data.status == 'approved'
+         && d.activityDate >= get(/databases/$(database)/documents/blarneyV2Houses/$(houseId)/challenges/$(d.initiativeId)).data.startDate
+         && d.activityDate <= get(/databases/$(database)/documents/blarneyV2Houses/$(houseId)/challenges/$(d.initiativeId)).data.endDate))
+      && (d.contribution ? (d.type=='project' && !d.companion && d.participantUids.size()==1 && d.initiativeId!='' && d.contributionNotes.size()>0 &&
+           get(/databases/$(database)/documents/blarneyV2Houses/$(houseId)/challenges/$(d.initiativeId)).data.allowSolo == true)
+         : (d.type=='fitness' || d.participantUids.size()>=2 || d.companion))
+      && (d.type=='game'
+       ? (v2GameName(d.gameId)!='' && d.title==v2GameName(d.gameId) && d.result in ['friendly','win','draw']
+         && (d.result=='win'? (winners.size()>0 && winners.size()<people.size()) : winners.size()==0)
+         && (d.result=='friendly'||people.size()>=2))
+       : (d.gameId=='' && d.result=='friendly' && winners.size()==0));
+   }
+   match /activities/{id} {
+    allow read: if v2Member(houseId);
+    allow create: if v2Member(houseId) && v2Activity(request.resource.data);
+    allow update: if v2Admin(houseId) && resource.data.status=='pending'
+      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
+      && request.resource.data.status in ['approved','declined'] && request.resource.data.reviewedBy==request.auth.uid
+      && request.resource.data.reviewedAt==request.time;
+    allow delete: if false;
+   }
+   match /challenges/{id} {
+    allow read: if v2Member(houseId);
+    allow create: if v2Member(houseId) && v2Fields(request.resource.data,['authorUid','title','description','period','startDate','endDate','allowSolo','bonus','status','submittedAt'])
+     && request.resource.data.authorUid == request.auth.uid && v2Str(request.resource.data.title,1,100) && v2Str(request.resource.data.description,1,500)
+     && request.resource.data.period in ['weekly','monthly'] && request.resource.data.startDate.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$')
+     && request.resource.data.endDate.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$') && request.resource.data.endDate>=request.resource.data.startDate
+     && request.resource.data.allowSolo is bool && request.resource.data.bonus == 0 && request.resource.data.status=='pending'
+     && request.resource.data.submittedAt==request.time;
+    allow update: if v2Admin(houseId) && resource.data.status=='pending'
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt','bonus','allowSolo'])
+     && request.resource.data.status in ['approved','declined'] && request.resource.data.reviewedBy==request.auth.uid
+     && request.resource.data.reviewedAt==request.time && request.resource.data.allowSolo is bool
+     && request.resource.data.bonus is int && request.resource.data.bonus>=0 && request.resource.data.bonus<=3;
+    allow delete: if false;
+   }
+   match /petitions/{id} {
+    allow read: if v2Member(houseId) && (v2Admin(houseId)||resource.data.authorUid==request.auth.uid);
+    allow create: if v2Member(houseId) && v2Fields(request.resource.data,['authorUid','type','text','shareConsent','status','submittedAt'])
+     && request.resource.data.authorUid==request.auth.uid && v2Str(request.resource.data.type,1,60) && v2Str(request.resource.data.text,1,1000)
+     && request.resource.data.shareConsent is bool && request.resource.data.status=='pending' && request.resource.data.submittedAt==request.time;
+    allow update: if v2Admin(houseId) && resource.data.status=='pending'
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
+     && request.resource.data.status=='acknowledged' && request.resource.data.reviewedBy==request.auth.uid && request.resource.data.reviewedAt==request.time;
+    allow delete: if false;
+   }
+   match /nominations/{id} {
+    allow read: if v2Member(houseId);
+    allow create: if v2Member(houseId) && v2Fields(request.resource.data,['authorUid','nomineeUid','reason','status','submittedAt'])
+     && request.resource.data.authorUid==request.auth.uid && request.resource.data.nomineeUid!=request.auth.uid
+     && request.resource.data.nomineeUid in get(v2House(houseId)).data.members
+     && v2Str(request.resource.data.reason,1,1000) && request.resource.data.status=='pending' && request.resource.data.submittedAt==request.time;
+    allow update: if v2Admin(houseId) && resource.data.status=='pending'
+     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedBy','reviewedAt'])
+     && request.resource.data.status in ['awarded','declined'] && request.resource.data.reviewedBy==request.auth.uid && request.resource.data.reviewedAt==request.time;
+    allow delete: if false;
+   }
+   match /memories/{id} {
+    allow read: if v2Member(houseId);
+    allow create: if v2Member(houseId) && v2Fields(request.resource.data,['authorUid','title','text','createdAt'])
+     && request.resource.data.authorUid==request.auth.uid && v2Str(request.resource.data.title,1,100)
+     && v2Str(request.resource.data.text,1,2000) && request.resource.data.createdAt==request.time;
+    allow update, delete: if false;
+   }
+  }
+
+  }
+}
+
+
