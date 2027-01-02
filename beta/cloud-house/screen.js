@@ -1,7 +1,7 @@
 // Connected beta screen. This mounts into the same responsive shell as app.js.
 // Do not expose this route until the staged rules and identity migration pass release gates.
 import * as api from './client.js?v=2';
-import {mountSeamus} from './seamus-screen.js?v=1';
+import {mountSeamus} from './seamus-screen.js?v=2';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const options=(items)=>items.map(([id,label])=>'<option value="'+esc(id)+'">'+esc(label)+'</option>').join('');
 const dateLocal=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
